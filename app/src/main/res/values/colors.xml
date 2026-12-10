@@ -1,0 +1,7 @@
+<resources>
+    <color name="bg">#FF101418</color>
+    <color name="bar_bg">#E6202830</color>
+    <color name="accent">#FF2EC4B6</color>
+    <color name="text">#FFFFFFFF</color>
+    <color name="text_hint">#99FFFFFF</color>
+</resources>
