@@ -109,6 +109,7 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
     override fun onPageCommitVisible(view: WebView, url: String) {
         if (!documentStartScriptSupported) {
             view.evaluateJavascript(PageScripts.CODEC_FIX, null)
+            view.evaluateJavascript(PageScripts.YOUTUBE_ADS, null)
             view.evaluateJavascript(CosmeticBridge.INJECT_SCRIPT, null)
         }
     }

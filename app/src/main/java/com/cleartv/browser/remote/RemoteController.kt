@@ -10,7 +10,9 @@ import android.view.View
  *  - CURSOR: стрелки двигают указатель (с ускорением при удержании), OK — клик под указателем,
  *    у края экрана страница прокручивается.
  *  - SCROLL: стрелки прокручивают страницу, OK возвращает в режим курсора.
+ *  - VIDEO (включается сам при полноэкранном видео): ←/→ перемотка, OK пауза, ↑/↓ — к курсору.
  *
+ * Медиакнопки пульта (пауза, перемотка) работают в любом режиме.
  * Кнопка «Меню» переключает режим. Долгое нажатие OK (или кнопка «Поиск») открывает адресную строку.
  *
  * Аналогия с .NET: это что-то вроде обработчика PreviewKeyDown на уровне окна,
@@ -32,9 +34,13 @@ class RemoteController(
 
         fun openUrlBar()
         fun showHint(textRes: Int)
+
+        /** Управление видео на странице: [command] = "seek" (на [seconds]) или "toggle" (пауза/воспроизведение). */
+        fun videoCommand(command: String, seconds: Int = 0)
+        fun isVideoFullscreen(): Boolean
     }
 
-    enum class Mode { CURSOR, SCROLL }
+    enum class Mode { CURSOR, SCROLL, VIDEO }
 
     var mode = Mode.CURSOR
         private set
@@ -65,13 +71,35 @@ class RemoteController(
                     when (mode) {
                         Mode.CURSOR -> host.clickAt(cursor.pointerX, cursor.pointerY)
                         Mode.SCROLL -> setMode(Mode.CURSOR)
+                        Mode.VIDEO -> host.videoCommand("toggle")
                     }
                 }
                 true
             }
 
             KeyEvent.KEYCODE_MENU -> {
-                if (up) setMode(if (mode == Mode.CURSOR) Mode.SCROLL else Mode.CURSOR)
+                if (up) setMode(
+                    when {
+                        host.isVideoFullscreen() -> if (mode == Mode.VIDEO) Mode.CURSOR else Mode.VIDEO
+                        mode == Mode.CURSOR -> Mode.SCROLL
+                        else -> Mode.CURSOR
+                    }
+                )
+                true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (down && event.repeatCount == 0) host.videoCommand("toggle")
+                true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (down) host.videoCommand("seek", seekStep(event.repeatCount))
+                true
+            }
+
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                if (down) host.videoCommand("seek", -seekStep(event.repeatCount))
                 true
             }
 
@@ -84,14 +112,36 @@ class RemoteController(
         }
     }
 
+    private var modeBeforeVideo = Mode.CURSOR
+
     fun setMode(newMode: Mode) {
         mode = newMode
         cursor.visibility = if (newMode == Mode.CURSOR) View.VISIBLE else View.GONE
         if (newMode == Mode.CURSOR) cursor.wake()
         host.showHint(
-            if (newMode == Mode.CURSOR) com.cleartv.browser.R.string.mode_cursor
-            else com.cleartv.browser.R.string.mode_scroll
+            when (newMode) {
+                Mode.CURSOR -> com.cleartv.browser.R.string.mode_cursor
+                Mode.SCROLL -> com.cleartv.browser.R.string.mode_scroll
+                Mode.VIDEO -> com.cleartv.browser.R.string.mode_video
+            }
         )
+    }
+
+    /** Видео ушло во весь экран — пульт переключается на управление плеером. */
+    fun onVideoFullscreen(entered: Boolean) {
+        if (entered) {
+            if (mode != Mode.VIDEO) modeBeforeVideo = mode
+            setMode(Mode.VIDEO)
+        } else if (mode == Mode.VIDEO || mode == Mode.CURSOR) {
+            setMode(modeBeforeVideo)
+        }
+    }
+
+    /** Шаг перемотки: 10 с, при удержании — 30 с, потом 60 с. */
+    private fun seekStep(repeat: Int) = when {
+        repeat < 5 -> 10
+        repeat < 15 -> 30
+        else -> 60
     }
 
     private fun onArrow(keyCode: Int, repeat: Int) {
@@ -102,6 +152,10 @@ class RemoteController(
             else -> 1 to 0
         }
         when (mode) {
+            Mode.VIDEO -> {
+                if (ux != 0) host.videoCommand("seek", ux * seekStep(repeat))
+                else if (repeat == 0) setMode(Mode.CURSOR) // ↑/↓ — к кнопкам плеера (качество, субтитры)
+            }
             Mode.CURSOR -> moveCursor(ux, uy, repeat)
             Mode.SCROLL -> host.scrollPage(
                 0.5f, 0.5f,

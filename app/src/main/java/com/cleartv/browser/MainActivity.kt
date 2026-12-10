@@ -123,6 +123,7 @@ class MainActivity : AppCompatActivity(),
         // CSS для скрытия баннеров внедряем в самом начале загрузки документа, чтобы реклама не «мелькала».
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(ui.webView, PageScripts.CODEC_FIX, setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(ui.webView, PageScripts.YOUTUBE_ADS, PageScripts.YOUTUBE_ORIGINS)
             WebViewCompat.addDocumentStartJavaScript(ui.webView, CosmeticBridge.INJECT_SCRIPT, setOf("*"))
             viewClient.documentStartScriptSupported = true
         } else {
@@ -202,8 +203,20 @@ class MainActivity : AppCompatActivity(),
         if (fullscreenView == null) ui.webView.scrollAt(fx, fy, dx, dy, smooth)
     }
 
-    override fun showHint(textRes: Int) {
-        ui.modeHint.setText(textRes)
+    override fun videoCommand(command: String, seconds: Int) {
+        ui.webView.evaluateJavascript(PageScripts.videoCommand(command, seconds)) { result ->
+            // evaluateJavascript возвращает JSON: строку в кавычках или null
+            val text = runCatching { org.json.JSONTokener(result).nextValue() as? String }.getOrNull()
+            if (!text.isNullOrEmpty()) showHintText(text)
+        }
+    }
+
+    override fun isVideoFullscreen() = fullscreenView != null
+
+    override fun showHint(textRes: Int) = showHintText(getString(textRes))
+
+    private fun showHintText(text: String) {
+        ui.modeHint.text = text
         ui.modeHint.visibility = View.VISIBLE
         ui.modeHint.removeCallbacks(hideHint)
         ui.modeHint.postDelayed(hideHint, 1500)
@@ -292,6 +305,7 @@ class MainActivity : AppCompatActivity(),
         ui.fullscreenContainer.visibility = View.VISIBLE
         ui.webView.visibility = View.INVISIBLE
         hideSystemBars()
+        remote.onVideoFullscreen(true)
     }
 
     /** Вызывается и когда выходим сами (Назад), и когда страница сама вышла из полноэкранного режима. */
@@ -303,6 +317,7 @@ class MainActivity : AppCompatActivity(),
         fullscreenView = null
         fullscreenCallback = null
         ui.webView.requestFocus()
+        remote.onVideoFullscreen(false)
         showBlockedCount(blockedOnPage.get())
     }
 
