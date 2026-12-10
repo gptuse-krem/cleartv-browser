@@ -46,6 +46,7 @@ class RemoteController(
         fun pickAdjust(direction: Int)
         fun pickConfirm()
         fun pickCancel()
+        fun onTouchModeChanged(touch: Boolean)
     }
 
     enum class Mode { CURSOR, SCROLL, VIDEO, PICK, PICK_ADJUST }
@@ -58,8 +59,32 @@ class RemoteController(
     private val density = cursor.resources.displayMetrics.density
     private var longPressFired = false
 
+    /**
+     * Сенсорный режим (телефон, или пользователь коснулся экрана): курсор спрятан, страница
+     * управляется пальцем. Любая стрелка/OK пульта возвращает курсор.
+     */
+    var touchMode = false
+        private set
+
+    fun setTouchMode(enabled: Boolean) {
+        if (touchMode == enabled) return
+        touchMode = enabled
+        updateCursorVisibility()
+        host.onTouchModeChanged(enabled)
+    }
+
+    private fun updateCursorVisibility() {
+        val cursorMode = mode == Mode.CURSOR || mode == Mode.PICK || mode == Mode.PICK_ADJUST
+        val show = cursorMode && !touchMode
+        cursor.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) cursor.wake()
+    }
+
     /** Возвращает true, если клавиша обработана и дальше её передавать не нужно. */
     fun handleKey(event: KeyEvent): Boolean {
+        if (touchMode && event.action == KeyEvent.ACTION_DOWN && event.keyCode in POINTER_KEYS) {
+            setTouchMode(false) // взяли пульт — показываем курсор
+        }
         val down = event.action == KeyEvent.ACTION_DOWN
         val up = event.action == KeyEvent.ACTION_UP
         return when (event.keyCode) {
@@ -129,9 +154,7 @@ class RemoteController(
     fun setMode(newMode: Mode, hint: Boolean = true) {
         val wasPicking = isPicking
         mode = newMode
-        val showCursor = newMode == Mode.CURSOR || newMode == Mode.PICK || newMode == Mode.PICK_ADJUST
-        cursor.visibility = if (showCursor) View.VISIBLE else View.GONE
-        if (showCursor) cursor.wake()
+        updateCursorVisibility()
         if (wasPicking && !isPicking) host.pickCancel()
         if (hint) host.showHint(
             when (newMode) {
@@ -203,6 +226,10 @@ class RemoteController(
     }
 
     companion object {
+        private val POINTER_KEYS = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER,
+        )
         private const val LONG_PRESS_MS = 600L
         private const val BASE_STEP_DP = 10f
         private const val ACCEL_DP = 3f

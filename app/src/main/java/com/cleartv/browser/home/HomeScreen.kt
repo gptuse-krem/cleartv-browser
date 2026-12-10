@@ -45,6 +45,14 @@ class HomeScreen(
         (grid.getChildAt(0) ?: search).requestFocus()
     }
 
+    /** Экран повернули — пересчитать плитки. */
+    fun relayout() {
+        if (!isVisible) return
+        val focused = grid.indexOfChild(grid.focusedChild)
+        rebuild(lastContinueUrl)
+        if (focused >= 0) grid.getChildAt(focused)?.requestFocus()
+    }
+
     fun hide() {
         root.visibility = View.GONE
     }
@@ -57,10 +65,13 @@ class HomeScreen(
 
     private fun computeLayout() {
         tileMargin = (8 * density).toInt()
-        val screen = context.resources.displayMetrics.widthPixels
+        val parentWidth = (root.parent as? View)?.let { it.width - it.paddingLeft - it.paddingRight } ?: 0
+        val screen = if (parentWidth > 0) parentWidth else context.resources.displayMetrics.widthPixels
         val available = screen - root.paddingLeft - root.paddingRight
-        val minTile = (190 * density).toInt()
-        val columns = (available / (minTile + 2 * tileMargin)).coerceIn(3, 6)
+        // Узкий экран (телефон в портрете) — плитки поменьше, минимум 2 в ряд
+        val narrow = available < 600 * density
+        val minTile = ((if (narrow) 140 else 190) * density).toInt()
+        val columns = (available / (minTile + 2 * tileMargin)).coerceIn(2, 6)
         grid.columnCount = columns
         tileWidth = available / columns - 2 * tileMargin
     }

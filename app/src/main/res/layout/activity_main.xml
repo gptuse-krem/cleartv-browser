@@ -215,6 +215,48 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
+    <!-- Для телефона: кнопка меню страницы (на TV меню открывается долгим OK) -->
+    <TextView
+        android:id="@+id/menuButton"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="20dp"
+        android:background="@drawable/menu_button_bg"
+        android:contentDescription="@string/menu"
+        android:elevation="6dp"
+        android:gravity="center"
+        android:text="☰"
+        android:textColor="@color/text"
+        android:textSize="24sp"
+        android:visibility="gone" />
+
+    <!-- Для телефона: кнопки выбора элемента в режиме «Скрыть элемент» -->
+    <LinearLayout
+        android:id="@+id/pickPanel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="100dp"
+        android:background="@drawable/bar_bg"
+        android:orientation="horizontal"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <Button android:id="@+id/pickWider" style="@style/TvButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/pick_wider" />
+        <Button android:id="@+id/pickNarrower" style="@style/TvButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/pick_narrower" />
+        <Button android:id="@+id/pickHide" style="@style/TvButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/pick_hide" />
+        <Button android:id="@+id/pickCancelButton" style="@style/TvButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/pick_cancel" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/modeHint"
         android:layout_width="wrap_content"

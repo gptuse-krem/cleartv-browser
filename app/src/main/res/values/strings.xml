@@ -38,4 +38,11 @@
     <string name="bm_left">Переместить влево</string>
     <string name="bm_right">Переместить вправо</string>
     <string name="bm_delete">Удалить</string>
+    <string name="menu">Меню</string>
+    <string name="pick_wider">↑ Шире</string>
+    <string name="pick_narrower">↓ Уже</string>
+    <string name="pick_hide">✂ Скрыть</string>
+    <string name="pick_cancel">Отмена</string>
+    <string name="mode_pick_touch">Скрыть элемент: коснитесь элемента на странице · «Назад» — отмена</string>
+    <string name="pick_adjust_hint_touch">%1$s</string>
 </resources>

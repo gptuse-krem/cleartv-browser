@@ -2,6 +2,12 @@ package com.cleartv.browser
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.app.UiModeManager
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.core.view.ViewCompat
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -59,6 +65,12 @@ class MainActivity : AppCompatActivity(),
     private lateinit var viewClient: BrowserViewClient
     private lateinit var home: HomeScreen
 
+    /** Android TV / приставка / проектор. Иначе — телефон или планшет. */
+    private val isTv by lazy {
+        (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            !packageManager.hasSystemFeature("android.hardware.touchscreen")
+    }
+
     // Статистика текущей страницы. Atomic*, потому что запросы фильтруются на фоновых потоках.
     private val blockedOnPage = AtomicInteger()
     private val filterNanosOnPage = AtomicLong()
@@ -90,6 +102,8 @@ class MainActivity : AppCompatActivity(),
         setupUrlBar()
         setupToolbar()
         setupBackHandling()
+
+        setupTouch()
 
         if (savedInstanceState != null) {
             ui.webView.restoreState(savedInstanceState)
@@ -248,14 +262,15 @@ class MainActivity : AppCompatActivity(),
             if (desc.isEmpty()) showHintText(getString(R.string.pick_nothing))
             else {
                 remote.setMode(RemoteController.Mode.PICK_ADJUST, hint = false)
-                showHintText(getString(R.string.pick_adjust_hint, desc), PICK_HINT_MS)
+                showPickHint(desc)
+                updateTouchUi()
             }
         }
     }
 
     override fun pickAdjust(direction: Int) {
         pickerCall(if (direction > 0) "up()" else "down()") { desc ->
-            if (desc.isNotEmpty()) showHintText(getString(R.string.pick_adjust_hint, desc), PICK_HINT_MS)
+            if (desc.isNotEmpty()) showPickHint(desc)
         }
     }
 
@@ -267,13 +282,20 @@ class MainActivity : AppCompatActivity(),
                 showHintText(getString(R.string.pick_done, selector), 3000)
             }
             remote.setMode(RemoteController.Mode.CURSOR, hint = false)
+            updateTouchUi()
         }
     }
 
     override fun pickCancel() {
         pickerCall("clear()")
         ui.modeHint.visibility = View.GONE
+        ui.root.post { updateTouchUi() }
     }
+
+    private fun showPickHint(desc: String) = showHintText(
+        getString(if (remote.touchMode) R.string.pick_adjust_hint_touch else R.string.pick_adjust_hint, desc),
+        PICK_HINT_MS,
+    )
 
     private fun currentHost() = Domains.hostOf(ui.webView.url.orEmpty().lowercase())
 
@@ -290,7 +312,8 @@ class MainActivity : AppCompatActivity(),
             if (ui.webView.url == null) return@setOnClickListener
             closeUrlBar()
             remote.setMode(RemoteController.Mode.PICK, hint = false)
-            showHintText(getString(R.string.mode_pick), PICK_HINT_MS)
+            showHintText(getString(if (remote.touchMode) R.string.mode_pick_touch else R.string.mode_pick), PICK_HINT_MS)
+            updateTouchUi()
         }
         ui.btnResetHide.setOnClickListener {
             UserData.clearHideRules(currentHost())
@@ -345,6 +368,80 @@ class MainActivity : AppCompatActivity(),
         }
     }
 
+    // ---------- Телефон: сенсорный режим ----------
+
+    private fun setupTouch() {
+        // Отступы под вырез камеры и системные панели (на телефонах с «чёлкой»)
+        ViewCompat.setOnApplyWindowInsetsListener(ui.root) { v, insets ->
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            insets
+        }
+        if (!isTv) {
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            ui.home.setPadding(pad, pad, pad, 0)
+        }
+        ui.menuButton.setOnClickListener { openUrlBar() }
+        ui.pickWider.setOnClickListener { pickAdjust(1) }
+        ui.pickNarrower.setOnClickListener { pickAdjust(-1) }
+        ui.pickHide.setOnClickListener { pickConfirm() }
+        ui.pickCancelButton.setOnClickListener { remote.setMode(RemoteController.Mode.CURSOR, hint = false) }
+        remote.setTouchMode(!isTv)
+        updateTouchUi()
+    }
+
+    override fun onTouchModeChanged(touch: Boolean) = updateTouchUi()
+
+    /** Кнопка меню и панель выбора элемента видны только в сенсорном режиме. */
+    private fun updateTouchUi() {
+        if (!::home.isInitialized) return
+        val touch = remote.touchMode
+        ui.menuButton.visibility = if (touch && !home.isVisible && fullscreenView == null &&
+            ui.urlBar.visibility != View.VISIBLE && !remote.isPicking
+        ) View.VISIBLE else View.GONE
+        ui.pickPanel.visibility =
+            if (touch && remote.mode == RemoteController.Mode.PICK_ADJUST) View.VISIBLE else View.GONE
+    }
+
+    private var pickTouchX = 0f
+    private var pickTouchY = 0f
+
+    /**
+     * Все касания экрана. Наши собственные «касания» от курсора сюда не попадают — они идут прямо в WebView.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            remote.setTouchMode(true)
+        }
+        // «Скрыть элемент» пальцем: касание выбирает элемент, а не нажимает его
+        if (remote.isPicking && remote.touchMode && !isInside(ui.pickPanel, ev) && ui.urlBar.visibility != View.VISIBLE) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { pickTouchX = ev.rawX; pickTouchY = ev.rawY }
+                MotionEvent.ACTION_UP -> {
+                    val slop = 24 * resources.displayMetrics.density
+                    if (kotlin.math.abs(ev.rawX - pickTouchX) < slop && kotlin.math.abs(ev.rawY - pickTouchY) < slop) {
+                        val loc = IntArray(2).also { ui.cursor.getLocationOnScreen(it) }
+                        pickAt(ev.rawX - loc[0], ev.rawY - loc[1])
+                    }
+                }
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun isInside(view: View, ev: MotionEvent): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+        return ev.rawX >= loc[0] && ev.rawX <= loc[0] + view.width && ev.rawY >= loc[1] && ev.rawY <= loc[1] + view.height
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Activity не пересоздаётся при повороте (configChanges в манифесте) — плитки пересчитываем сами
+        ui.home.post { home.relayout() }
+    }
+
     // ---------- Главный экран ----------
 
     private fun showHome() {
@@ -353,12 +450,14 @@ class MainActivity : AppCompatActivity(),
         ui.blockedBadge.visibility = View.GONE
         val continueUrl = ui.webView.url?.takeIf { it.startsWith("http") } ?: prefs.getString(KEY_LAST_URL, null)
         home.show(continueUrl)
+        updateTouchUi()
     }
 
     private fun hideHome() {
         if (!home.isVisible) return
         home.hide()
         remote.setMode(remote.mode, hint = false)
+        updateTouchUi()
     }
 
     private val hideHint = Runnable { ui.modeHint.visibility = View.GONE }
@@ -380,6 +479,7 @@ class MainActivity : AppCompatActivity(),
         ui.urlBar.visibility = View.VISIBLE
         ui.cursor.visibility = View.GONE
         ui.urlInput.setText(ui.webView.url ?: "")
+        updateTouchUi()
         refreshToolbar()
         updateStats()
         ui.urlInput.requestFocus()
@@ -396,6 +496,7 @@ class MainActivity : AppCompatActivity(),
         ui.urlBar.visibility = View.GONE
         ui.webView.requestFocus()
         remote.setMode(remote.mode, hint = false) // вернуть курсор, если были в режиме курсора
+        updateTouchUi()
     }
 
     private fun submitUrl() {
@@ -453,6 +554,9 @@ class MainActivity : AppCompatActivity(),
         ui.webView.visibility = View.INVISIBLE
         hideSystemBars()
         remote.onVideoFullscreen(true)
+        // На телефоне видео на весь экран — горизонтально
+        if (!isTv) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        updateTouchUi()
     }
 
     /** Вызывается и когда выходим сами (Назад), и когда страница сама вышла из полноэкранного режима. */
@@ -465,6 +569,8 @@ class MainActivity : AppCompatActivity(),
         fullscreenCallback = null
         ui.webView.requestFocus()
         remote.onVideoFullscreen(false)
+        if (!isTv) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        updateTouchUi()
         showBlockedCount(blockedOnPage.get())
     }
 
