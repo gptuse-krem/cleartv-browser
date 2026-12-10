@@ -25,6 +25,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import com.cleartv.browser.browser.BrowserChromeClient
 import com.cleartv.browser.browser.BrowserViewClient
+import com.cleartv.browser.browser.PageScripts
 import com.cleartv.browser.browser.TvWebView
 import com.cleartv.browser.databinding.ActivityMainBinding
 import com.cleartv.browser.filter.CosmeticBridge
@@ -121,6 +122,7 @@ class MainActivity : AppCompatActivity(),
         ui.webView.addJavascriptInterface(CosmeticBridge(), CosmeticBridge.JS_NAME)
         // CSS для скрытия баннеров внедряем в самом начале загрузки документа, чтобы реклама не «мелькала».
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(ui.webView, PageScripts.CODEC_FIX, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(ui.webView, CosmeticBridge.INJECT_SCRIPT, setOf("*"))
             viewClient.documentStartScriptSupported = true
         } else {

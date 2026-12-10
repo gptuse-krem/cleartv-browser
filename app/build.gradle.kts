@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
 
 plugins {
     alias(libs.plugins.android.application)
@@ -76,7 +77,7 @@ val downloadFilters by tasks.registering {
             if (target.exists() && target.length() > 0) return@forEach
             logger.lifecycle("Скачиваю $url")
             val tmp = File(filtersDir, "$name.part")
-            java.net.URI(url).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            URI(url).toURL().openStream().use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
             check(tmp.length() > 10_000) { "Слишком маленький файл фильтров: $url" }
             tmp.renameTo(target)
         }
