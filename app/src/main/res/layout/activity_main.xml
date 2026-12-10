@@ -41,10 +41,15 @@
         android:layout_gravity="top"
         android:layout_margin="24dp"
         android:background="@drawable/bar_bg"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:padding="12dp"
         android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <EditText
             android:id="@+id/urlInput"
@@ -71,6 +76,32 @@
             android:text="@string/go"
             android:textSize="18sp" />
     </LinearLayout>
+
+        <!-- Статистика блокировщика: правила, заблокировано на странице, скорость -->
+        <TextView
+            android:id="@+id/statsText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:paddingHorizontal="4dp"
+            android:textColor="@color/text_hint"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- Счётчик заблокированного на текущей странице -->
+    <TextView
+        android:id="@+id/blockedBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:alpha="0.8"
+        android:background="@drawable/toast_bg"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:textColor="@color/text"
+        android:textSize="14sp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/modeHint"

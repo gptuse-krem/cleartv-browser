@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ClearTVBrowser"
 include(":app")
-// Этап 2: сюда добавится include(":adblock") — чистый Kotlin/JVM модуль с unit-тестами.
+include(":adblock")

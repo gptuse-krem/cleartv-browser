@@ -3,6 +3,8 @@ package com.cleartv.browser
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -15,12 +17,22 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.ServiceWorkerClientCompat
+import androidx.webkit.ServiceWorkerControllerCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import com.cleartv.browser.browser.BrowserChromeClient
 import com.cleartv.browser.browser.BrowserViewClient
 import com.cleartv.browser.browser.TvWebView
 import com.cleartv.browser.databinding.ActivityMainBinding
+import com.cleartv.browser.filter.CosmeticBridge
+import com.cleartv.browser.filter.FilterService
 import com.cleartv.browser.home.UrlInput
 import com.cleartv.browser.remote.RemoteController
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Единственный экран приложения (Activity ≈ окно/Form в .NET).
@@ -40,10 +52,19 @@ class MainActivity : AppCompatActivity(),
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var lastBackPressAt = 0L
 
+    private lateinit var viewClient: BrowserViewClient
+
+    // Статистика текущей страницы. Atomic*, потому что запросы фильтруются на фоновых потоках.
+    private val blockedOnPage = AtomicInteger()
+    private val filterNanosOnPage = AtomicLong()
+    private var pageStartedAt = 0L
+    private var lastLoadSeconds = 0f
+
     private val prefs by lazy { getSharedPreferences("browser", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FilterService.init(this) // списки фильтров начинают грузиться в фоне сразу
         ui = ActivityMainBinding.inflate(layoutInflater)
         setContentView(ui.root)
 
@@ -52,8 +73,10 @@ class MainActivity : AppCompatActivity(),
 
         remote = RemoteController(ui.cursor, this)
 
-        ui.webView.webViewClient = BrowserViewClient(this)
+        viewClient = BrowserViewClient(this)
+        ui.webView.webViewClient = viewClient
         ui.webView.webChromeClient = BrowserChromeClient(this)
+        setupAdblock()
 
         setupUrlBar()
         setupBackHandling()
@@ -90,6 +113,67 @@ class MainActivity : AppCompatActivity(),
     override fun onDestroy() {
         ui.webView.destroy()
         super.onDestroy()
+    }
+
+    // ---------- Блокировщик ----------
+
+    private fun setupAdblock() {
+        ui.webView.addJavascriptInterface(CosmeticBridge(), CosmeticBridge.JS_NAME)
+        // CSS для скрытия баннеров внедряем в самом начале загрузки документа, чтобы реклама не «мелькала».
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(ui.webView, CosmeticBridge.INJECT_SCRIPT, setOf("*"))
+            viewClient.documentStartScriptSupported = true
+        } else {
+            Log.w(TAG, "WebView без DOCUMENT_START_SCRIPT: CSS будет внедряться после загрузки (обновите Android System WebView)")
+        }
+        // Service worker'ы качают ресурсы мимо shouldInterceptRequest страницы — фильтруем и их.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)
+        ) {
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? =
+                    viewClient.intercept(request)
+            })
+        }
+    }
+
+    override fun onRequestBlocked(url: String, rule: String) {
+        val n = blockedOnPage.incrementAndGet()
+        Log.d(TAG, "Заблокировано [$rule] $url")
+        runOnUiThread { showBlockedCount(n) }
+    }
+
+    override fun onFilterTime(nanos: Long) {
+        filterNanosOnPage.addAndGet(nanos)
+    }
+
+    override fun onPopupBlocked() {
+        val n = blockedOnPage.incrementAndGet()
+        Log.d(TAG, "Заблокировано всплывающее окно")
+        showBlockedCount(n)
+    }
+
+    override fun onOpenLinkInSameWindow(url: String) {
+        if (viewClient.isAdNavigation(url)) onPopupBlocked() else loadUrl(url)
+    }
+
+    private fun showBlockedCount(n: Int) {
+        ui.blockedBadge.text = getString(R.string.blocked_badge, n)
+        ui.blockedBadge.visibility = if (n > 0 && fullscreenView == null) View.VISIBLE else View.GONE
+        updateStats()
+    }
+
+    private fun updateStats() {
+        val engine = FilterService.engine
+        ui.statsText.text = if (engine == null) getString(R.string.stats_loading) else getString(
+            R.string.stats_format,
+            engine.stats.networkRules,
+            engine.stats.cosmeticRules,
+            FilterService.loadTimeMs.toInt(),
+            blockedOnPage.get(),
+            lastLoadSeconds,
+            (filterNanosOnPage.get() / 1_000_000).toInt(),
+        )
     }
 
     // ---------- Пульт ----------
@@ -142,6 +226,7 @@ class MainActivity : AppCompatActivity(),
         ui.urlBar.visibility = View.VISIBLE
         ui.cursor.visibility = View.GONE
         ui.urlInput.setText(ui.webView.url ?: "")
+        updateStats()
         ui.urlInput.requestFocus()
         ui.urlInput.selectAll()
         ui.urlInput.postDelayed({
@@ -200,6 +285,7 @@ class MainActivity : AppCompatActivity(),
         fullscreenView = view
         fullscreenCallback = callback
         ui.urlBar.visibility = View.GONE
+        ui.blockedBadge.visibility = View.GONE
         ui.fullscreenContainer.addView(view)
         ui.fullscreenContainer.visibility = View.VISIBLE
         ui.webView.visibility = View.INVISIBLE
@@ -215,6 +301,7 @@ class MainActivity : AppCompatActivity(),
         fullscreenView = null
         fullscreenCallback = null
         ui.webView.requestFocus()
+        showBlockedCount(blockedOnPage.get())
     }
 
     private fun exitFullscreen() {
@@ -231,9 +318,23 @@ class MainActivity : AppCompatActivity(),
 
     override fun onPageStarted(url: String) {
         if (ui.urlBar.visibility != View.VISIBLE) ui.urlInput.setText(url)
+        blockedOnPage.set(0)
+        filterNanosOnPage.set(0)
+        pageStartedAt = SystemClock.elapsedRealtime()
+        showBlockedCount(0)
     }
 
-    override fun onPageFinished(url: String) = Unit
+    override fun onPageFinished(url: String) {
+        if (pageStartedAt == 0L) return
+        lastLoadSeconds = (SystemClock.elapsedRealtime() - pageStartedAt) / 1000f
+        pageStartedAt = 0L
+        Log.i(
+            TAG, "Страница %s: загрузка %.1f с, заблокировано %d, время фильтра %d мс".format(
+                url, lastLoadSeconds, blockedOnPage.get(), filterNanosOnPage.get() / 1_000_000,
+            )
+        )
+        updateStats()
+    }
 
     private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -245,5 +346,6 @@ class MainActivity : AppCompatActivity(),
 
     companion object {
         private const val KEY_LAST_URL = "last_url"
+        private const val TAG = "ClearTV"
     }
 }

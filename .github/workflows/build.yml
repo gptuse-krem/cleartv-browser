@@ -22,8 +22,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Download filter lists
+        run: ./gradlew :app:downloadFilters --stacktrace
+
+      - name: Unit tests (adblock engine + app)
+        run: ./gradlew :adblock:test testDebugUnitTest --stacktrace
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace

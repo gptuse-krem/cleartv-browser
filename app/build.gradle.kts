@@ -51,8 +51,36 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":adblock"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.webkit)
     testImplementation(libs.junit)
 }
+
+// Списки фильтров скачиваются при сборке в assets (в git не хранятся).
+// Если файл уже есть — повторно не качается; чтобы обновить, удалите папку app/src/main/assets/filters.
+val filterLists = mapOf(
+    "easylist.txt" to "https://easylist.to/easylist/easylist.txt",
+    "ruadlist.txt" to "https://easylist-downloads.adblockplus.org/advblock.txt",
+)
+val filtersDir = layout.projectDirectory.dir("src/main/assets/filters").asFile
+
+val downloadFilters by tasks.registering {
+    group = "cleartv"
+    description = "Скачивает EasyList и RuAdList в assets/filters"
+    doLast {
+        filtersDir.mkdirs()
+        filterLists.forEach { (name, url) ->
+            val target = File(filtersDir, name)
+            if (target.exists() && target.length() > 0) return@forEach
+            logger.lifecycle("Скачиваю $url")
+            val tmp = File(filtersDir, "$name.part")
+            java.net.URI(url).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            check(tmp.length() > 10_000) { "Слишком маленький файл фильтров: $url" }
+            tmp.renameTo(target)
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(downloadFilters) }

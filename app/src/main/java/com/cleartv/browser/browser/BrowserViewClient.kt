@@ -4,31 +4,79 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.cleartv.adblock.RequestType
+import com.cleartv.browser.filter.CosmeticBridge
+import com.cleartv.browser.filter.FilterService
 
 /**
- * WebViewClient — решает, что делать с навигацией.
- * На этапе 2 здесь появится shouldInterceptRequest для блокировки рекламы.
+ * WebViewClient — решает, что делать с навигацией и с каждым запросом страницы.
  */
 class BrowserViewClient(private val listener: Listener) : WebViewClient() {
 
     interface Listener {
         fun onPageStarted(url: String)
         fun onPageFinished(url: String)
+        /** Вызывается с фонового потока. */
+        fun onRequestBlocked(url: String, rule: String)
+        /** Время, потраченное фильтром на один запрос (наносекунды). Вызывается с фонового потока. */
+        fun onFilterTime(nanos: Long)
+    }
+
+    /** URL текущей страницы — нужен правилам $third-party и $domain=. */
+    @Volatile var pageUrl: String = ""
+        private set
+
+    /** true, если WebView умеет addDocumentStartJavaScript — тогда запасная инъекция CSS не нужна. */
+    var documentStartScriptSupported = false
+
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+        intercept(request)
+
+    /** Общая логика и для страниц, и для service worker'ов. */
+    fun intercept(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url.toString()
+        if (request.isForMainFrame) {
+            pageUrl = url
+            return null // то, что пользователь открыл сам, не блокируем
+        }
+        val t0 = SystemClock.elapsedRealtimeNanos()
+        val engine = FilterService.await() ?: return null
+        val result = engine.match(url, pageUrl, FilterService.inferType(request))
+        listener.onFilterTime(SystemClock.elapsedRealtimeNanos() - t0)
+        if (!result.blocked) return null
+        listener.onRequestBlocked(url, result.rule?.text.orEmpty())
+        return FilterService.emptyResponse()
     }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val uri = request.url
         return when (uri.scheme?.lowercase()) {
-            "http", "https", "about", "data", "blob", "javascript" -> false // грузим как обычно
+            "http", "https" -> {
+                // Переход всей страницы на рекламный адрес (редирект скриптом или клик по «невидимой» ссылке).
+                if (request.isForMainFrame && isAdNavigation(uri.toString())) {
+                    listener.onRequestBlocked(uri.toString(), "переход")
+                    true
+                } else false
+            }
+            "about", "data", "blob", "javascript" -> false
             else -> {
                 // intent://, market://, tg:// и т.п. — пробуем отдать другому приложению, иначе игнорируем.
                 openExternally(view, uri)
                 true
             }
         }
+    }
+
+    fun isAdNavigation(url: String): Boolean {
+        val engine = FilterService.engine ?: return false
+        val from = pageUrl.ifEmpty { url }
+        return engine.match(url, from, RequestType.POPUP).blocked ||
+            engine.match(url, from, RequestType.DOCUMENT).blocked
     }
 
     private fun openExternally(view: WebView, uri: Uri) {
@@ -54,10 +102,16 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
     }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+        pageUrl = url
         listener.onPageStarted(url)
     }
 
+    override fun onPageCommitVisible(view: WebView, url: String) {
+        if (!documentStartScriptSupported) view.evaluateJavascript(CosmeticBridge.INJECT_SCRIPT, null)
+    }
+
     override fun onPageFinished(view: WebView, url: String) {
+        if (!documentStartScriptSupported) view.evaluateJavascript(CosmeticBridge.INJECT_SCRIPT, null)
         listener.onPageFinished(url)
     }
 }

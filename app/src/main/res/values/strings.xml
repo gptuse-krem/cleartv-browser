@@ -5,4 +5,7 @@
     <string name="mode_cursor">Режим курсора</string>
     <string name="mode_scroll">Режим прокрутки</string>
     <string name="press_back_again">Нажмите «Назад» ещё раз, чтобы выйти</string>
+    <string name="blocked_badge">🛡 %1$d</string>
+    <string name="stats_loading">Блокировщик: загрузка списков фильтров…</string>
+    <string name="stats_format">Правил: %1$,d сетевых, %2$,d скрывающих (загружены за %3$d мс) · На странице заблокировано: %4$d · Загрузка: %5$.1f с · Время фильтра: %6$d мс</string>
 </resources>

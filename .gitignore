@@ -8,3 +8,6 @@ captures/
 *.apk
 *.keystore
 !app/debug.jks
+
+# Списки фильтров скачиваются при сборке
+app/src/main/assets/filters/

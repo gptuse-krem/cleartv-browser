@@ -37,9 +37,9 @@ class TvWebView @JvmOverloads constructor(
             builtInZoomControls = true
             displayZoomControls = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            // Новые окна (target=_blank) открываются в этом же WebView.
-            // Полноценная блокировка всплывающих окон — этап 2.
-            setSupportMultipleWindows(false)
+            // Новые окна обрабатываем сами в BrowserChromeClient.onCreateWindow:
+            // ссылки открываем здесь же, всплывающие окна от скриптов блокируем.
+            setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = false
         }
         // Встроенные плееры часто живут в iframe на другом домене и без сторонних cookie не работают.
