@@ -11,6 +11,7 @@ import android.view.View
  *    у края экрана страница прокручивается.
  *  - SCROLL: стрелки прокручивают страницу, OK возвращает в режим курсора.
  *  - VIDEO (включается сам при полноэкранном видео): ←/→ перемотка, OK пауза, ↑/↓ — к курсору.
+ *  - PICK / PICK_ADJUST — «скрыть элемент»: курсором выбираем элемент, ↑/↓ расширяем/сужаем, OK скрывает.
  *
  * Медиакнопки пульта (пауза, перемотка) работают в любом режиме.
  * Кнопка «Меню» переключает режим. Долгое нажатие OK (или кнопка «Поиск») открывает адресную строку.
@@ -38,9 +39,18 @@ class RemoteController(
         /** Управление видео на странице: [command] = "seek" (на [seconds]) или "toggle" (пауза/воспроизведение). */
         fun videoCommand(command: String, seconds: Int = 0)
         fun isVideoFullscreen(): Boolean
+
+        /** «Скрыть элемент»: выбрать элемент под курсором. */
+        fun pickAt(x: Float, y: Float)
+        /** +1 — родитель (шире), -1 — обратно (уже). */
+        fun pickAdjust(direction: Int)
+        fun pickConfirm()
+        fun pickCancel()
     }
 
-    enum class Mode { CURSOR, SCROLL, VIDEO }
+    enum class Mode { CURSOR, SCROLL, VIDEO, PICK, PICK_ADJUST }
+
+    val isPicking get() = mode == Mode.PICK || mode == Mode.PICK_ADJUST
 
     var mode = Mode.CURSOR
         private set
@@ -72,6 +82,8 @@ class RemoteController(
                         Mode.CURSOR -> host.clickAt(cursor.pointerX, cursor.pointerY)
                         Mode.SCROLL -> setMode(Mode.CURSOR)
                         Mode.VIDEO -> host.videoCommand("toggle")
+                        Mode.PICK -> host.pickAt(cursor.pointerX, cursor.pointerY)
+                        Mode.PICK_ADJUST -> host.pickConfirm()
                     }
                 }
                 true
@@ -114,15 +126,20 @@ class RemoteController(
 
     private var modeBeforeVideo = Mode.CURSOR
 
-    fun setMode(newMode: Mode) {
+    fun setMode(newMode: Mode, hint: Boolean = true) {
+        val wasPicking = isPicking
         mode = newMode
-        cursor.visibility = if (newMode == Mode.CURSOR) View.VISIBLE else View.GONE
-        if (newMode == Mode.CURSOR) cursor.wake()
-        host.showHint(
+        val showCursor = newMode == Mode.CURSOR || newMode == Mode.PICK || newMode == Mode.PICK_ADJUST
+        cursor.visibility = if (showCursor) View.VISIBLE else View.GONE
+        if (showCursor) cursor.wake()
+        if (wasPicking && !isPicking) host.pickCancel()
+        if (hint) host.showHint(
             when (newMode) {
                 Mode.CURSOR -> com.cleartv.browser.R.string.mode_cursor
                 Mode.SCROLL -> com.cleartv.browser.R.string.mode_scroll
                 Mode.VIDEO -> com.cleartv.browser.R.string.mode_video
+                Mode.PICK -> com.cleartv.browser.R.string.mode_pick
+                Mode.PICK_ADJUST -> com.cleartv.browser.R.string.mode_pick_adjust
             }
         )
     }
@@ -156,7 +173,8 @@ class RemoteController(
                 if (ux != 0) host.videoCommand("seek", ux * seekStep(repeat))
                 else if (repeat == 0) setMode(Mode.CURSOR) // ↑/↓ — к кнопкам плеера (качество, субтитры)
             }
-            Mode.CURSOR -> moveCursor(ux, uy, repeat)
+            Mode.CURSOR, Mode.PICK -> moveCursor(ux, uy, repeat)
+            Mode.PICK_ADJUST -> if (uy != 0 && repeat == 0) host.pickAdjust(-uy)
             Mode.SCROLL -> host.scrollPage(
                 0.5f, 0.5f,
                 ux * SCROLL_MODE_STEP_X,

@@ -124,4 +124,82 @@ object PageScripts {
   return (v.paused ? '⏸ ' : '▶ ') + f(v.currentTime) + ' / ' + f(v.duration) + sign;
 })('$command', $seconds);
 """
+
+    /** Выбор элемента для правила «скрыть этот элемент». Подсветка — красная рамка поверх страницы. */
+    private const val PICKER_LIB = """
+(function () {
+  if (window.__ctvPick) return;
+  var box = null, stack = [];
+  function show(el) {
+    if (!box) {
+      box = document.createElement('div');
+      box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #ff3b30;' +
+        'background:rgba(255,59,48,.25);box-sizing:border-box;';
+      document.documentElement.appendChild(box);
+    }
+    var r = el.getBoundingClientRect();
+    box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+    box.style.display = 'block';
+  }
+  function good(c) { return /^[A-Za-z_][\w-]*$/.test(c) && !/\d{4,}/.test(c); }
+  function selector(el) {
+    var parts = [], e = el;
+    while (e && e.nodeType === 1 && e !== document.body && e !== document.documentElement && parts.length < 6) {
+      if (e.id && good(e.id)) { parts.unshift('#' + e.id); break; }
+      var p = e.tagName.toLowerCase();
+      var cls = [].slice.call(e.classList).filter(good).slice(0, 3);
+      if (cls.length) p += '.' + cls.join('.');
+      var par = e.parentElement;
+      if (par && !cls.length) {
+        var same = [].filter.call(par.children, function (c) { return c.tagName === e.tagName; });
+        if (same.length > 1) p += ':nth-of-type(' + (same.indexOf(e) + 1) + ')';
+      }
+      parts.unshift(p);
+      try { if (cls.length && document.querySelectorAll(parts.join(' > ')).length === 1) break; } catch (x) {}
+      e = par;
+    }
+    return parts.join(' > ');
+  }
+  function desc(el) {
+    var r = el.getBoundingClientRect();
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+      (el.classList.length ? '.' + [].slice.call(el.classList, 0, 2).join('.') : '') +
+      ' (' + Math.round(r.width) + '×' + Math.round(r.height) + ')';
+  }
+  function cur() { return stack[stack.length - 1]; }
+  window.__ctvPick = {
+    at: function (fx, fy) {
+      var el = document.elementFromPoint(fx * innerWidth, fy * innerHeight);
+      if (!el || el === document.documentElement || el === document.body || el === box) return '';
+      stack = [el]; show(el); return desc(el);
+    },
+    up: function () {
+      var e = cur(), p = e && e.parentElement;
+      if (p && p !== document.body && p !== document.documentElement) { stack.push(p); show(p); }
+      return cur() ? desc(cur()) : '';
+    },
+    down: function () {
+      if (stack.length > 1) stack.pop();
+      if (cur()) show(cur());
+      return cur() ? desc(cur()) : '';
+    },
+    hide: function () {
+      var e = cur(); if (!e) return '';
+      var s = selector(e);
+      var st = document.createElement('style');
+      st.textContent = s + '{display:none!important}';
+      document.documentElement.appendChild(st);
+      this.clear();
+      return s;
+    },
+    clear: function () { if (box) box.style.display = 'none'; stack = []; return ''; }
+  };
+})();
+"""
+
+    /** [call] — например "at(0.5, 0.3)", "up()", "hide()". Результат — строка (описание или селектор). */
+    fun picker(call: String) = PICKER_LIB + "window.__ctvPick." + call + ";"
+
+    fun setZoom(percent: Int) = "document.documentElement && (document.documentElement.style.zoom = '$percent%');"
 }

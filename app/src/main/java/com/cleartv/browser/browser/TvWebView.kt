@@ -22,8 +22,22 @@ class TvWebView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : WebView(context, attrs) {
 
+    private var defaultUserAgent = ""
+
     init {
         configure()
+        defaultUserAgent = settings.userAgentString
+    }
+
+    /**
+     * ПК-версия: User-Agent настольного Chrome на Linux — сайты отдают полную версию вместо мобильной.
+     * Номер версии Chrome берём из настоящего UA WebView, чтобы не выглядеть устаревшим браузером.
+     */
+    fun setDesktopMode(enabled: Boolean) {
+        settings.userAgentString = if (enabled) {
+            val chrome = Regex("Chrome/([\\d.]+)").find(defaultUserAgent)?.groupValues?.get(1) ?: "120.0.0.0"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
+        } else null // null — вернуть стандартный UA WebView
     }
 
     @SuppressLint("SetJavaScriptEnabled")

@@ -30,6 +30,9 @@ import com.cleartv.browser.browser.TvWebView
 import com.cleartv.browser.databinding.ActivityMainBinding
 import com.cleartv.browser.filter.CosmeticBridge
 import com.cleartv.browser.filter.FilterService
+import com.cleartv.adblock.Domains
+import com.cleartv.browser.data.UserData
+import com.cleartv.browser.home.HomeScreen
 import com.cleartv.browser.home.UrlInput
 import com.cleartv.browser.remote.RemoteController
 import java.util.concurrent.atomic.AtomicInteger
@@ -54,6 +57,7 @@ class MainActivity : AppCompatActivity(),
     private var lastBackPressAt = 0L
 
     private lateinit var viewClient: BrowserViewClient
+    private lateinit var home: HomeScreen
 
     // Статистика текущей страницы. Atomic*, потому что запросы фильтруются на фоновых потоках.
     private val blockedOnPage = AtomicInteger()
@@ -65,6 +69,7 @@ class MainActivity : AppCompatActivity(),
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UserData.init(this)
         FilterService.init(this) // списки фильтров начинают грузиться в фоне сразу
         ui = ActivityMainBinding.inflate(layoutInflater)
         setContentView(ui.root)
@@ -78,15 +83,18 @@ class MainActivity : AppCompatActivity(),
         ui.webView.webViewClient = viewClient
         ui.webView.webChromeClient = BrowserChromeClient(this)
         setupAdblock()
+        ui.webView.setDesktopMode(UserData.desktopMode)
 
+        home = HomeScreen(ui.home, ui.homeSearch, ui.homeGrid) { url -> loadUrl(url) }
         setupUrlBar()
+        setupToolbar()
         setupBackHandling()
 
         if (savedInstanceState != null) {
             ui.webView.restoreState(savedInstanceState)
         } else {
-            val start = intent?.dataString ?: prefs.getString(KEY_LAST_URL, null)
-            if (start != null) loadUrl(start) else openUrlBar()
+            val start = intent?.dataString
+            if (start != null) loadUrl(start) else showHome()
         }
     }
 
@@ -162,12 +170,13 @@ class MainActivity : AppCompatActivity(),
 
     private fun showBlockedCount(n: Int) {
         ui.blockedBadge.text = getString(R.string.blocked_badge, n)
-        ui.blockedBadge.visibility = if (n > 0 && fullscreenView == null) View.VISIBLE else View.GONE
+        ui.blockedBadge.visibility = if (n > 0 && fullscreenView == null && !home.isVisible) View.VISIBLE else View.GONE
         updateStats()
     }
 
     private fun updateStats() {
         val engine = FilterService.engine
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(FilterService.listsDate))
         ui.statsText.text = if (engine == null) getString(R.string.stats_loading) else getString(
             R.string.stats_format,
             engine.stats.networkRules,
@@ -176,6 +185,7 @@ class MainActivity : AppCompatActivity(),
             blockedOnPage.get(),
             lastLoadSeconds,
             (filterNanosOnPage.get() / 1_000_000).toInt(),
+            date,
         )
     }
 
@@ -187,7 +197,7 @@ class MainActivity : AppCompatActivity(),
      * иначе клавиши уходят в RemoteController.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (ui.urlBar.visibility != View.VISIBLE && remote.handleKey(event)) return true
+        if (ui.urlBar.visibility != View.VISIBLE && !home.isVisible && remote.handleKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -215,11 +225,139 @@ class MainActivity : AppCompatActivity(),
 
     override fun showHint(textRes: Int) = showHintText(getString(textRes))
 
-    private fun showHintText(text: String) {
+    private fun showHintText(text: String, durationMs: Long = 1500) {
         ui.modeHint.text = text
         ui.modeHint.visibility = View.VISIBLE
         ui.modeHint.removeCallbacks(hideHint)
-        ui.modeHint.postDelayed(hideHint, 1500)
+        ui.modeHint.postDelayed(hideHint, durationMs)
+    }
+
+    // ---------- «Скрыть элемент» ----------
+
+    private fun pickerCall(call: String, onResult: (String) -> Unit = {}) {
+        ui.webView.evaluateJavascript(PageScripts.picker(call)) { result ->
+            onResult(runCatching { org.json.JSONTokener(result).nextValue() as? String }.getOrNull().orEmpty())
+        }
+    }
+
+    override fun pickAt(x: Float, y: Float) {
+        val fx = x / ui.cursor.width.coerceAtLeast(1)
+        val fy = y / ui.cursor.height.coerceAtLeast(1)
+        pickerCall("at($fx, $fy)") { desc ->
+            if (desc.isEmpty()) showHintText(getString(R.string.pick_nothing))
+            else {
+                remote.setMode(RemoteController.Mode.PICK_ADJUST, hint = false)
+                showHintText(getString(R.string.pick_adjust_hint, desc), PICK_HINT_MS)
+            }
+        }
+    }
+
+    override fun pickAdjust(direction: Int) {
+        pickerCall(if (direction > 0) "up()" else "down()") { desc ->
+            if (desc.isNotEmpty()) showHintText(getString(R.string.pick_adjust_hint, desc), PICK_HINT_MS)
+        }
+    }
+
+    override fun pickConfirm() {
+        pickerCall("hide()") { selector ->
+            val host = currentHost()
+            if (selector.isNotEmpty() && host.isNotEmpty()) {
+                UserData.addHideRule(host, selector)
+                showHintText(getString(R.string.pick_done, selector), 3000)
+            }
+            remote.setMode(RemoteController.Mode.CURSOR, hint = false)
+        }
+    }
+
+    override fun pickCancel() {
+        pickerCall("clear()")
+        ui.modeHint.visibility = View.GONE
+    }
+
+    private fun currentHost() = Domains.hostOf(ui.webView.url.orEmpty().lowercase())
+
+    // ---------- Меню страницы (под адресной строкой) ----------
+
+    private fun setupToolbar() {
+        ui.btnHome.setOnClickListener { closeUrlBar(); showHome() }
+        ui.btnBookmark.setOnClickListener {
+            val url = ui.webView.url ?: return@setOnClickListener
+            val added = UserData.addBookmark(ui.webView.title.orEmpty(), url)
+            Toast.makeText(this, if (added) R.string.bookmark_added else R.string.bookmark_exists, Toast.LENGTH_SHORT).show()
+        }
+        ui.btnHide.setOnClickListener {
+            if (ui.webView.url == null) return@setOnClickListener
+            closeUrlBar()
+            remote.setMode(RemoteController.Mode.PICK, hint = false)
+            showHintText(getString(R.string.mode_pick), PICK_HINT_MS)
+        }
+        ui.btnResetHide.setOnClickListener {
+            UserData.clearHideRules(currentHost())
+            refreshToolbar()
+            ui.webView.reload()
+        }
+        ui.btnWhitelist.setOnClickListener {
+            val host = currentHost()
+            if (host.isEmpty()) return@setOnClickListener
+            UserData.toggleWhitelist(host)
+            refreshToolbar()
+            ui.webView.reload()
+        }
+        ui.btnZoomOut.setOnClickListener { changeZoom(-10) }
+        ui.btnZoomIn.setOnClickListener { changeZoom(10) }
+        ui.btnDesktop.setOnClickListener {
+            ui.webView.setDesktopMode(UserData.toggleDesktopMode())
+            refreshToolbar()
+            ui.webView.reload()
+        }
+        ui.btnUpdateFilters.setOnClickListener {
+            Toast.makeText(this, R.string.filters_updating, Toast.LENGTH_SHORT).show()
+            FilterService.update { error ->
+                runOnUiThread {
+                    val msg = if (error == null) getString(R.string.filters_updated)
+                        else getString(R.string.filters_update_failed, error)
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    updateStats()
+                }
+            }
+        }
+    }
+
+    private fun changeZoom(delta: Int) {
+        val host = currentHost()
+        if (host.isEmpty()) return
+        val value = UserData.changeZoom(host, delta)
+        ui.webView.evaluateJavascript(PageScripts.setZoom(value), null)
+        showHintText(getString(R.string.zoom_value, value))
+    }
+
+    private fun refreshToolbar() {
+        val host = currentHost()
+        val pageOpen = host.isNotEmpty()
+        ui.btnWhitelist.setText(if (UserData.isWhitelisted(host)) R.string.btn_whitelist_off else R.string.btn_whitelist_on)
+        ui.btnDesktop.setText(if (UserData.desktopMode) R.string.btn_desktop_on else R.string.btn_desktop_off)
+        val hidden = UserData.hideRuleCount(host)
+        ui.btnResetHide.text = getString(R.string.btn_reset_hide, hidden)
+        ui.btnResetHide.visibility = if (hidden > 0) View.VISIBLE else View.GONE
+        listOf(ui.btnBookmark, ui.btnHide, ui.btnWhitelist, ui.btnZoomOut, ui.btnZoomIn).forEach {
+            it.visibility = if (pageOpen) View.VISIBLE else View.GONE
+        }
+    }
+
+    // ---------- Главный экран ----------
+
+    private fun showHome() {
+        if (remote.isPicking) remote.setMode(RemoteController.Mode.CURSOR, hint = false)
+        ui.cursor.visibility = View.GONE
+        ui.blockedBadge.visibility = View.GONE
+        val continueUrl = ui.webView.url?.takeIf { it.startsWith("http") } ?: prefs.getString(KEY_LAST_URL, null)
+        home.show(continueUrl)
+    }
+
+    private fun hideHome() {
+        if (!home.isVisible) return
+        home.hide()
+        remote.setMode(remote.mode, hint = false)
     }
 
     private val hideHint = Runnable { ui.modeHint.visibility = View.GONE }
@@ -241,6 +379,7 @@ class MainActivity : AppCompatActivity(),
         ui.urlBar.visibility = View.VISIBLE
         ui.cursor.visibility = View.GONE
         ui.urlInput.setText(ui.webView.url ?: "")
+        refreshToolbar()
         updateStats()
         ui.urlInput.requestFocus()
         ui.urlInput.selectAll()
@@ -255,7 +394,7 @@ class MainActivity : AppCompatActivity(),
         imm.hideSoftInputFromWindow(ui.urlInput.windowToken, 0)
         ui.urlBar.visibility = View.GONE
         ui.webView.requestFocus()
-        remote.setMode(remote.mode) // вернуть курсор, если были в режиме курсора
+        remote.setMode(remote.mode, hint = false) // вернуть курсор, если были в режиме курсора
     }
 
     private fun submitUrl() {
@@ -266,6 +405,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun loadUrl(url: String) {
+        hideHome()
         ui.webView.loadUrl(url)
         ui.webView.requestFocus()
     }
@@ -278,8 +418,14 @@ class MainActivity : AppCompatActivity(),
             override fun handleOnBackPressed() {
                 when {
                     fullscreenView != null -> exitFullscreen()
-                    ui.urlBar.visibility == View.VISIBLE && ui.webView.url != null -> closeUrlBar()
-                    ui.webView.canGoBack() -> ui.webView.goBack()
+                    remote.isPicking -> remote.setMode(RemoteController.Mode.CURSOR)
+                    ui.urlBar.visibility == View.VISIBLE -> {
+                        closeUrlBar()
+                        if (ui.webView.url == null && !home.isVisible) showHome()
+                    }
+                    home.isVisible && ui.webView.url != null && ui.webView.url != "about:blank" -> hideHome()
+                    !home.isVisible && ui.webView.canGoBack() -> ui.webView.goBack()
+                    !home.isVisible -> showHome()
                     System.currentTimeMillis() - lastBackPressAt < 2000 -> finish()
                     else -> {
                         lastBackPressAt = System.currentTimeMillis()
@@ -364,5 +510,6 @@ class MainActivity : AppCompatActivity(),
     companion object {
         private const val KEY_LAST_URL = "last_url"
         private const val TAG = "ClearTV"
+        private const val PICK_HINT_MS = 10_000L
     }
 }

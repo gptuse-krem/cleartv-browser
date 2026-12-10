@@ -9,7 +9,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.cleartv.adblock.Domains
 import com.cleartv.adblock.RequestType
+import com.cleartv.browser.data.UserData
 import com.cleartv.browser.filter.CosmeticBridge
 import com.cleartv.browser.filter.FilterService
 
@@ -44,6 +46,7 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
             pageUrl = url
             return null // то, что пользователь открыл сам, не блокируем
         }
+        if (UserData.isWhitelisted(Domains.hostOf(pageUrl.lowercase()))) return null
         val t0 = SystemClock.elapsedRealtimeNanos()
         val engine = FilterService.await() ?: return null
         val result = engine.match(url, pageUrl, FilterService.inferType(request))
@@ -74,6 +77,7 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
 
     fun isAdNavigation(url: String): Boolean {
         val engine = FilterService.engine ?: return false
+        if (UserData.isWhitelisted(Domains.hostOf(pageUrl.lowercase()))) return false
         val from = pageUrl.ifEmpty { url }
         return engine.match(url, from, RequestType.POPUP).blocked ||
             engine.match(url, from, RequestType.DOCUMENT).blocked
