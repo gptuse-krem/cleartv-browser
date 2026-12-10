@@ -75,6 +75,10 @@ object FilterService {
             val stream = if (useDownloaded) java.io.File(downloadedDir, name).inputStream() else app.assets.open("filters/$name")
             stream.bufferedReader().useLines { builder.addLines(it) }
         }
+        // Собственные правила ClearTV (лежат в APK, в git: app/src/main/assets/rules)
+        app.assets.list("rules").orEmpty().filter { it.endsWith(".txt") }.forEach { name ->
+            app.assets.open("rules/$name").bufferedReader().useLines { builder.addLines(it) }
+        }
         val e = builder.build()
         // Прогреваем общий CSS, чтобы первая страница не ждала его построения.
         e.cosmeticCss("https://example.com/", topFrame = true)

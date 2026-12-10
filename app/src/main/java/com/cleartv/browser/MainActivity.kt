@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity(),
         ui.webView.setDesktopMode(UserData.desktopMode)
 
         home = HomeScreen(ui.home, ui.homeSearch, ui.homeGrid) { url -> loadUrl(url) }
+        ui.homeVersion.text = "ClearTV Browser " + packageManager.getPackageInfo(packageName, 0).versionName
         setupUrlBar()
         setupToolbar()
         setupBackHandling()

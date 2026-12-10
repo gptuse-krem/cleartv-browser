@@ -112,3 +112,15 @@ app/src/main/java/com/cleartv/browser/
 Каждый push в `main` собирается в GitHub Actions (`.github/workflows/build.yml`).
 Свежий APK лежит в релизе **latest** на странице Releases репозитория (файл `ClearTV-Browser-debug.apk`).
 Сборки из веток и PR — во вкладке Actions → нужный запуск → Artifacts.
+
+## Релизы (этап 4)
+
+- Ежедневная сборка: релиз **latest** (debug-ключ), обновляется при каждом push в `main`.
+- Версия: `git tag v1.0.0 && git push origin v1.0.0` → workflow `Release` собирает APK, подписанный
+  релизным ключом, и публикует релиз `v1.0.0` с файлом `ClearTV-Browser-v1.0.0.apk`.
+- Ключ хранится только в секретах репозитория (Settings → Secrets and variables → Actions):
+  `CLEARTV_KEYSTORE_BASE64` (файл .jks в base64) и `CLEARTV_KEYSTORE_PASSWORD`. Псевдоним ключа — `cleartv`.
+  **Потеряете ключ — не сможете обновлять установленное приложение поверх**, храните копию отдельно.
+- Релизная и debug-сборки подписаны разными ключами: при переходе с одной на другую приложение нужно
+  один раз удалить (закладки и настройки сбросятся).
+- Собственные правила блокировки — `app/src/main/assets/rules/cleartv.txt`.

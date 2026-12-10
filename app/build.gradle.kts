@@ -14,8 +14,9 @@ android {
         applicationId = "com.cleartv.browser"
         minSdk = 29          // Android 10 — XGIMI MoGo Pro
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // В релизной сборке версию задаёт GitHub Actions по тегу (v1.2.3), локально — значения по умолчанию.
+        versionCode = System.getenv("CLEARTV_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("CLEARTV_VERSION_NAME") ?: "0.4.0-dev"
     }
 
     // Общий debug-ключ в репозитории: APK из GitHub Actions и с вашего ПК подписаны одинаково,
@@ -27,10 +28,22 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Релизный ключ в репозитории НЕ хранится: путь и пароли приходят из переменных окружения
+        // (в GitHub Actions — из секретов репозитория).
+        val releaseStore = System.getenv("CLEARTV_KEYSTORE")
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("CLEARTV_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CLEARTV_KEY_ALIAS") ?: "cleartv"
+                keyPassword = System.getenv("CLEARTV_KEY_PASSWORD") ?: System.getenv("CLEARTV_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
