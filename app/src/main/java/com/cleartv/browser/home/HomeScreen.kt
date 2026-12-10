@@ -90,7 +90,13 @@ class HomeScreen(
         isFocusable = true
         isClickable = true
         setOnClickListener { onClick() }
-        layoutParams = GridLayout.LayoutParams().apply {
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        // По умолчанию GridLayout выравнивает плитки в ряду по базовой линии текста:
+        // плитка с двухстрочным названием «съезжает» вниз. Выравниваем по верху.
+        layoutParams = GridLayout.LayoutParams(
+            GridLayout.spec(GridLayout.UNDEFINED, GridLayout.TOP),
+            GridLayout.spec(GridLayout.UNDEFINED, GridLayout.LEFT),
+        ).apply {
             width = tileWidth
             height = (tileWidth * 0.5f).toInt().coerceAtLeast((80 * density).toInt())
             setMargins(tileMargin, tileMargin, tileMargin, tileMargin)
