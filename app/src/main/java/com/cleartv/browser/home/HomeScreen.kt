@@ -51,8 +51,23 @@ class HomeScreen(
 
     private var lastContinueUrl: String? = null
 
+    /** Ширина плитки и число колонок считаются от ширины экрана, чтобы ряд всегда помещался целиком. */
+    private var tileWidth = 0
+    private var tileMargin = 0
+
+    private fun computeLayout() {
+        tileMargin = (8 * density).toInt()
+        val screen = context.resources.displayMetrics.widthPixels
+        val available = screen - root.paddingLeft - root.paddingRight
+        val minTile = (190 * density).toInt()
+        val columns = (available / (minTile + 2 * tileMargin)).coerceIn(3, 6)
+        grid.columnCount = columns
+        tileWidth = available / columns - 2 * tileMargin
+    }
+
     private fun rebuild(continueUrl: String?) {
         lastContinueUrl = continueUrl
+        computeLayout()
         grid.removeAllViews()
         if (!continueUrl.isNullOrEmpty()) {
             grid.addView(tile(context.getString(R.string.continue_tile), Domains.hostOf(continueUrl)) { open(continueUrl) })
@@ -66,7 +81,7 @@ class HomeScreen(
 
     private fun tile(title: String, subtitle: String, onClick: () -> Unit) = TextView(context).apply {
         text = "$title\n$subtitle"
-        textSize = 18f
+        textSize = 17f
         setTextColor(0xFFFFFFFF.toInt())
         gravity = Gravity.CENTER
         maxLines = 3
@@ -76,9 +91,9 @@ class HomeScreen(
         isClickable = true
         setOnClickListener { onClick() }
         layoutParams = GridLayout.LayoutParams().apply {
-            width = (230 * density).toInt()
-            height = (120 * density).toInt()
-            setMargins((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+            width = tileWidth
+            height = (tileWidth * 0.5f).toInt().coerceAtLeast((80 * density).toInt())
+            setMargins(tileMargin, tileMargin, tileMargin, tileMargin)
         }
     }
 

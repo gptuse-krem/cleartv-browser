@@ -26,8 +26,8 @@
         android:layout_height="match_parent"
         android:background="@color/bg"
         android:orientation="vertical"
-        android:paddingHorizontal="64dp"
-        android:paddingTop="40dp"
+        android:paddingHorizontal="40dp"
+        android:paddingTop="32dp"
         android:visibility="gone">
 
         <TextView
