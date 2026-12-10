@@ -45,8 +45,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest ClearTV-Browser-debug.apk \
-            --title "Свежая сборка (${GITHUB_SHA::7})" \
-            --notes "Debug-сборка из main, коммит ${GITHUB_SHA}. Установка: adb install -r ClearTV-Browser-debug.apk" \
-            --prerelease
+          TITLE="Свежая сборка (${GITHUB_SHA::7})"
+          NOTES="Debug-сборка из main, коммит ${GITHUB_SHA}. Установка: adb install -r ClearTV-Browser-debug.apk"
+          if gh release view latest >/dev/null 2>&1; then
+            # Заменяем файл в существующем релизе (надёжнее, чем удалять и создавать заново)
+            gh release upload latest ClearTV-Browser-debug.apk --clobber
+            gh release edit latest --title "$TITLE" --notes "$NOTES" --prerelease
+          else
+            gh release create latest ClearTV-Browser-debug.apk --title "$TITLE" --notes "$NOTES" --prerelease
+          fi
