@@ -45,4 +45,16 @@
     <string name="pick_cancel">Отмена</string>
     <string name="mode_pick_touch">Скрыть элемент: коснитесь элемента на странице · «Назад» — отмена</string>
     <string name="pick_adjust_hint_touch">%1$s</string>
+    <string name="btn_history">🕘 История</string>
+    <string name="history_title">История</string>
+    <string name="history_clear">🗑 Очистить историю</string>
+    <string name="history_empty">История пуста</string>
+    <string name="history_hint">OK — открыть · удерживайте OK — меню (в закладки, удалить) · «Назад» — закрыть</string>
+    <string name="history_today">Сегодня</string>
+    <string name="history_yesterday">Вчера</string>
+    <string name="history_remove">Удалить из истории</string>
+    <string name="history_clear_title">Очистить историю?</string>
+    <string name="history_clear_message">Все посещённые страницы будут удалены из истории.</string>
+    <string name="history_clear_yes">Очистить</string>
+    <string name="history_cleared">История очищена</string>
 </resources>

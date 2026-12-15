@@ -23,6 +23,8 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
     interface Listener {
         fun onPageStarted(url: String)
         fun onPageFinished(url: String)
+        /** Адрес попал в историю переходов (в том числе смена адреса без перезагрузки, как на YouTube). */
+        fun onVisited(url: String)
         /** Вызывается с фонового потока. */
         fun onRequestBlocked(url: String, rule: String)
         /** Время, потраченное фильтром на один запрос (наносекунды). Вызывается с фонового потока. */
@@ -116,6 +118,10 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
             view.evaluateJavascript(PageScripts.YOUTUBE_ADS, null)
             view.evaluateJavascript(CosmeticBridge.INJECT_SCRIPT, null)
         }
+    }
+
+    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+        listener.onVisited(url)
     }
 
     override fun onPageFinished(view: WebView, url: String) {
