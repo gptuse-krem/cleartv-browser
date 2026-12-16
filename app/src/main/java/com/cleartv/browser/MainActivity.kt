@@ -38,6 +38,8 @@ import com.cleartv.browser.filter.CosmeticBridge
 import com.cleartv.browser.filter.FilterService
 import com.cleartv.adblock.Domains
 import com.cleartv.browser.data.UserData
+import com.cleartv.browser.history.History
+import com.cleartv.browser.history.HistoryScreen
 import com.cleartv.browser.home.HomeScreen
 import com.cleartv.browser.home.UrlInput
 import com.cleartv.browser.remote.RemoteController
@@ -64,6 +66,7 @@ class MainActivity : AppCompatActivity(),
 
     private lateinit var viewClient: BrowserViewClient
     private lateinit var home: HomeScreen
+    private lateinit var history: HistoryScreen
 
     /** Android TV / приставка / проектор. Иначе — телефон или планшет. */
     private val isTv by lazy {
@@ -82,6 +85,7 @@ class MainActivity : AppCompatActivity(),
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UserData.init(this)
+        History.init(this)
         FilterService.init(this) // списки фильтров начинают грузиться в фоне сразу
         ui = ActivityMainBinding.inflate(layoutInflater)
         setContentView(ui.root)
@@ -98,6 +102,8 @@ class MainActivity : AppCompatActivity(),
         ui.webView.setDesktopMode(UserData.desktopMode)
 
         home = HomeScreen(ui.home, ui.homeSearch, ui.homeGrid) { url -> loadUrl(url) }
+        history = HistoryScreen(ui.history, ui.historyList, ui.historyEmpty, ui.historyClear) { url -> loadUrl(url) }
+        ui.homeHistory.setOnClickListener { showHistory() }
         ui.homeVersion.text = "ClearTV Browser " + packageManager.getPackageInfo(packageName, 0).versionName
         setupUrlBar()
         setupToolbar()
@@ -185,7 +191,7 @@ class MainActivity : AppCompatActivity(),
 
     private fun showBlockedCount(n: Int) {
         ui.blockedBadge.text = getString(R.string.blocked_badge, n)
-        ui.blockedBadge.visibility = if (n > 0 && fullscreenView == null && !home.isVisible) View.VISIBLE else View.GONE
+        ui.blockedBadge.visibility = if (n > 0 && fullscreenView == null && !home.isVisible && !history.isVisible) View.VISIBLE else View.GONE
         updateStats()
     }
 
@@ -212,7 +218,7 @@ class MainActivity : AppCompatActivity(),
      * иначе клавиши уходят в RemoteController.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (ui.urlBar.visibility != View.VISIBLE && !home.isVisible && remote.handleKey(event)) return true
+        if (ui.urlBar.visibility != View.VISIBLE && !home.isVisible && !history.isVisible && remote.handleKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -303,6 +309,7 @@ class MainActivity : AppCompatActivity(),
 
     private fun setupToolbar() {
         ui.btnHome.setOnClickListener { closeUrlBar(); showHome() }
+        ui.btnHistory.setOnClickListener { closeUrlBar(); showHistory() }
         ui.btnBookmark.setOnClickListener {
             val url = ui.webView.url ?: return@setOnClickListener
             val added = UserData.addBookmark(ui.webView.title.orEmpty(), url)
@@ -394,9 +401,9 @@ class MainActivity : AppCompatActivity(),
 
     /** Кнопка меню и панель выбора элемента видны только в сенсорном режиме. */
     private fun updateTouchUi() {
-        if (!::home.isInitialized) return
+        if (!::home.isInitialized || !::history.isInitialized) return
         val touch = remote.touchMode
-        ui.menuButton.visibility = if (touch && !home.isVisible && fullscreenView == null &&
+        ui.menuButton.visibility = if (touch && !home.isVisible && !history.isVisible && fullscreenView == null &&
             ui.urlBar.visibility != View.VISIBLE && !remote.isPicking
         ) View.VISIBLE else View.GONE
         ui.pickPanel.visibility =
@@ -445,11 +452,34 @@ class MainActivity : AppCompatActivity(),
     // ---------- Главный экран ----------
 
     private fun showHome() {
+        if (history.isVisible) history.hide()
         if (remote.isPicking) remote.setMode(RemoteController.Mode.CURSOR, hint = false)
         ui.cursor.visibility = View.GONE
         ui.blockedBadge.visibility = View.GONE
         val continueUrl = ui.webView.url?.takeIf { it.startsWith("http") } ?: prefs.getString(KEY_LAST_URL, null)
         home.show(continueUrl)
+        updateTouchUi()
+    }
+
+    // ---------- История ----------
+
+    private fun showHistory() {
+        if (remote.isPicking) remote.setMode(RemoteController.Mode.CURSOR, hint = false)
+        ui.cursor.visibility = View.GONE
+        ui.blockedBadge.visibility = View.GONE
+        history.show()
+        updateTouchUi()
+    }
+
+    private fun hideHistory() {
+        if (!history.isVisible) return
+        history.hide()
+        if (home.isVisible) ui.homeHistory.requestFocus()
+        else {
+            ui.webView.requestFocus()
+            remote.setMode(remote.mode, hint = false) // вернуть курсор
+            showBlockedCount(blockedOnPage.get())
+        }
         updateTouchUi()
     }
 
@@ -507,6 +537,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun loadUrl(url: String) {
+        if (history.isVisible) { history.hide(); updateTouchUi() }
         hideHome()
         ui.webView.loadUrl(url)
         ui.webView.requestFocus()
@@ -521,6 +552,7 @@ class MainActivity : AppCompatActivity(),
                 when {
                     fullscreenView != null -> exitFullscreen()
                     remote.isPicking -> remote.setMode(RemoteController.Mode.CURSOR)
+                    history.isVisible -> hideHistory()
                     ui.urlBar.visibility == View.VISIBLE -> {
                         closeUrlBar()
                         if (ui.webView.url == null && !home.isVisible) showHome()
@@ -594,7 +626,16 @@ class MainActivity : AppCompatActivity(),
         showBlockedCount(0)
     }
 
+    override fun onVisited(url: String) {
+        History.record(url, ui.webView.title)
+    }
+
+    override fun onTitle(url: String, title: String) {
+        History.updateTitle(url, title)
+    }
+
     override fun onPageFinished(url: String) {
+        History.updateTitle(url, ui.webView.title)
         if (pageStartedAt == 0L) return
         lastLoadSeconds = (SystemClock.elapsedRealtime() - pageStartedAt) / 1000f
         pageStartedAt = 0L

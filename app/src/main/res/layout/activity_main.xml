@@ -54,13 +54,29 @@
             android:textColorHint="@color/text_hint"
             android:textSize="20sp" />
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:text="@string/bookmarks"
-            android:textColor="@color/text_hint"
-            android:textSize="18sp" />
+            android:layout_marginTop="20dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/bookmarks"
+                android:textColor="@color/text_hint"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/homeHistory"
+                style="@style/TvButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="@string/btn_history" />
+        </LinearLayout>
 
         <ScrollView
             android:layout_width="match_parent"
@@ -90,6 +106,72 @@
             android:layout_marginBottom="12dp"
             android:textColor="@color/text_hint"
             android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- История просмотра: список по дням, ↑/↓ по записям, OK — открыть, долгий OK — меню -->
+    <LinearLayout
+        android:id="@+id/history"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/bg"
+        android:orientation="vertical"
+        android:paddingHorizontal="40dp"
+        android:paddingTop="32dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/history_title"
+                android:textColor="@color/accent"
+                android:textSize="28sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/historyClear"
+                style="@style/TvButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="@string/history_clear" />
+        </LinearLayout>
+
+        <ListView
+            android:id="@+id/historyList"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="12dp"
+            android:layout_weight="1"
+            android:divider="@null"
+            android:drawSelectorOnTop="false"
+            android:listSelector="@drawable/focus_bg"
+            android:nextFocusUp="@id/historyClear" />
+
+        <TextView
+            android:id="@+id/historyEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/history_empty"
+            android:textColor="@color/text_hint"
+            android:textSize="20sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginVertical="16dp"
+            android:text="@string/history_hint"
+            android:textColor="@color/text_hint"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <ProgressBar
@@ -165,6 +247,9 @@
                 <Button android:id="@+id/btnHome" style="@style/TvButton"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="@string/btn_home" />
+                <Button android:id="@+id/btnHistory" style="@style/TvButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/btn_history" />
                 <Button android:id="@+id/btnBookmark" style="@style/TvButton"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="@string/btn_bookmark" />

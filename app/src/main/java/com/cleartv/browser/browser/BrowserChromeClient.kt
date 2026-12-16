@@ -21,6 +21,12 @@ class BrowserChromeClient(private val listener: Listener) : WebChromeClient() {
         /** Ссылка с target=_blank, по которой кликнули: открыть в этом же окне. */
         fun onOpenLinkInSameWindow(url: String)
         fun onPopupBlocked()
+        fun onTitle(url: String, title: String)
+    }
+
+    override fun onReceivedTitle(view: WebView, title: String?) {
+        val url = view.url ?: return
+        if (!title.isNullOrBlank()) listener.onTitle(url, title)
     }
 
     override fun onProgressChanged(view: android.webkit.WebView?, newProgress: Int) {
