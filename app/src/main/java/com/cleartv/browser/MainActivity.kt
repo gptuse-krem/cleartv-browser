@@ -443,12 +443,6 @@ class MainActivity : AppCompatActivity(),
         return ev.rawX >= loc[0] && ev.rawX <= loc[0] + view.width && ev.rawY >= loc[1] && ev.rawY <= loc[1] + view.height
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        // Activity не пересоздаётся при повороте (configChanges в манифесте) — плитки пересчитываем сами
-        ui.home.post { home.relayout() }
-    }
-
     // ---------- Главный экран ----------
 
     private fun showHome() {

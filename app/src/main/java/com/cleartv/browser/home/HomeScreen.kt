@@ -36,6 +36,12 @@ class HomeScreen(
                 true
             } else false
         }
+        // Пересчитываем плитки, когда главный экран реально получил новый размер (поворот, вырез камеры).
+        // Раньше пересчёт шёл из onConfigurationChanged через post{}, но в этот момент разметка
+        // ещё старая — ширина бралась от прошлой ориентации, и плитки оставались «альбомными».
+        root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) root.post { relayout() }
+        }
     }
 
     fun show(continueUrl: String?) {
@@ -65,9 +71,9 @@ class HomeScreen(
 
     private fun computeLayout() {
         tileMargin = (8 * density).toInt()
-        val parentWidth = (root.parent as? View)?.let { it.width - it.paddingLeft - it.paddingRight } ?: 0
-        val screen = if (parentWidth > 0) parentWidth else context.resources.displayMetrics.widthPixels
-        val available = screen - root.paddingLeft - root.paddingRight
+        // Фактическая ширина главного экрана (уже без отступов под вырез камеры и системные панели)
+        val width = if (root.width > 0) root.width else context.resources.displayMetrics.widthPixels
+        val available = width - root.paddingLeft - root.paddingRight
         // Узкий экран (телефон в портрете) — плитки поменьше, минимум 2 в ряд
         val narrow = available < 600 * density
         val minTile = ((if (narrow) 140 else 190) * density).toInt()
@@ -78,8 +84,11 @@ class HomeScreen(
 
     private fun rebuild(continueUrl: String?) {
         lastContinueUrl = continueUrl
-        computeLayout()
+        // Сначала убираем старые плитки, потом меняем число колонок. GridLayout запоминает у каждой
+        // плитки номер её колонки, и уменьшение columnCount при живых плитках (было 5, стало 2)
+        // бросает IllegalArgumentException — это и был вылет при повороте.
         grid.removeAllViews()
+        computeLayout()
         if (!continueUrl.isNullOrEmpty()) {
             grid.addView(tile(context.getString(R.string.continue_tile), Domains.hostOf(continueUrl)) { open(continueUrl) })
         }
