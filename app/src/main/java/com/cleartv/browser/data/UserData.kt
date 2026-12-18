@@ -27,16 +27,19 @@ object UserData {
     private val DEFAULT_BOOKMARKS = listOf(
         Bookmark("YouTube", "https://m.youtube.com/"),
         Bookmark("Google", "https://www.google.com/"),
-        // Легальные онлайн-кинотеатры с бесплатным контентом, доступные в Украине.
-        Bookmark("MEGOGO", "https://megogo.net/ua"),
-        Bookmark("Київстар ТБ", "https://tv.kyivstar.ua/ua/"),
-        Bookmark("1+1 video", "https://1plus1.video/"),
-        Bookmark("Plex", "https://watch.plex.tv/on-demand"),
-        Bookmark("Archive.org", "https://archive.org/details/feature_films"),
+        Bookmark("Kinogo", "https://kinogo.pl/"),
+        Bookmark("UASerials", "https://uaserials.com/"),
+        Bookmark("Kinokrad", "https://kinokrad.im/"),
+        Bookmark("UAKino", "https://uakino.best/"),
+        Bookmark("Filmix", "https://filmix.gg/"),
     )
 
     /** Закладки по умолчанию из старых версий, которые убираем у тех, у кого список уже сохранён. */
-    private val REMOVED_DEFAULT_URLS = setOf("https://rutube.ru/", "https://vkvideo.ru/")
+    private val REMOVED_DEFAULT_URLS = setOf(
+        "https://rutube.ru/", "https://vkvideo.ru/",
+        "https://megogo.net/ua", "https://tv.kyivstar.ua/ua/", "https://1plus1.video/",
+        "https://watch.plex.tv/on-demand", "https://archive.org/details/feature_films",
+    )
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
@@ -76,7 +79,7 @@ object UserData {
 
     /**
      * Разовая миграция (≈ EF-миграция по номеру версии): если пользователь уже сохранял закладки,
-     * у него остались старые плитки по умолчанию — убираем их и дописываем новые кинотеатры.
+     * у него остались старые плитки по умолчанию — убираем их и дописываем новые.
      */
     private fun migrateDefaults() {
         if (prefs.getInt(KEY_DEFAULTS_VERSION, 0) >= DEFAULTS_VERSION) return
@@ -183,5 +186,5 @@ object UserData {
     private const val KEY_ZOOM = "zoom"
     private const val KEY_DESKTOP = "desktop_mode"
     private const val KEY_DEFAULTS_VERSION = "defaults_version"
-    private const val DEFAULTS_VERSION = 2
+    private const val DEFAULTS_VERSION = 3
 }
