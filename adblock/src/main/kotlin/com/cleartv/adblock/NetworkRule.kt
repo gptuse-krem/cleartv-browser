@@ -110,7 +110,7 @@ class NetworkRule(
                     in UNSUPPORTED -> return null
                     else -> {
                         val type = RequestType.fromOption(name) ?: return null // неизвестная опция
-                        if (type == RequestType.DOCUMENT && exception) pageFlags = pageFlags or FLAG_DOCUMENT
+                        if (type == RequestType.DOCUMENT && exception && !negated) pageFlags = pageFlags or FLAG_DOCUMENT
                         if (negated) negativeTypes = negativeTypes or type.bit
                         else positiveTypes = positiveTypes or type.bit
                     }
