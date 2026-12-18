@@ -95,6 +95,12 @@ class AdblockEngineTest {
         assertFalse(e.blocks("https://ads.com/a", page = "https://trusted.org/page"))
     }
 
+    @Test fun negatedDocumentExceptionDoesNotDisablePage() {
+        val e = engine("||ads.com^", "@@||news.org^\$~document")
+        assertTrue(e.blocks("https://ads.com/a", page = "https://news.org/"))
+        assertFalse(e.blocks("https://news.org/app.js", page = "https://news.org/"))
+    }
+
     @Test fun unsupportedOptionsAreSkipped() {
         val e = engine("||site.com^\$csp=script-src 'none'", "||x.com^\$removeparam=utm", "\$popup")
         assertFalse(e.blocks("https://site.com/a"))
