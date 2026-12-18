@@ -342,6 +342,39 @@
             android:text="@string/pick_cancel" />
     </LinearLayout>
 
+    <!-- «Смотреть на весь экран?» — появляется, когда на планшете или проекторе начинает играть фильм -->
+    <LinearLayout
+        android:id="@+id/fsOffer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="96dp"
+        android:background="@drawable/toast_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/fsOfferText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="16dp"
+            android:text="@string/fs_offer"
+            android:textColor="@color/text"
+            android:textSize="18sp" />
+
+        <Button android:id="@+id/fsOfferYes" style="@style/TvButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:focusable="false"
+            android:text="@string/fs_offer_yes" />
+        <Button android:id="@+id/fsOfferNo" style="@style/TvButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:focusable="false"
+            android:text="@string/fs_offer_no" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/modeHint"
         android:layout_width="wrap_content"

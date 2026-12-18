@@ -3,8 +3,6 @@ package com.cleartv.browser
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
-import android.app.UiModeManager
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.core.view.ViewCompat
@@ -31,6 +29,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import com.cleartv.browser.browser.BrowserChromeClient
 import com.cleartv.browser.browser.BrowserViewClient
+import com.cleartv.browser.browser.FullscreenOffer
 import com.cleartv.browser.browser.PageScripts
 import com.cleartv.browser.browser.TvWebView
 import com.cleartv.browser.databinding.ActivityMainBinding
@@ -38,6 +37,7 @@ import com.cleartv.browser.filter.CosmeticBridge
 import com.cleartv.browser.filter.FilterService
 import com.cleartv.adblock.Domains
 import com.cleartv.browser.data.UserData
+import com.cleartv.browser.device.DeviceKind
 import com.cleartv.browser.history.History
 import com.cleartv.browser.history.HistoryScreen
 import com.cleartv.browser.home.HomeScreen
@@ -53,7 +53,8 @@ import java.util.concurrent.atomic.AtomicLong
 class MainActivity : AppCompatActivity(),
     RemoteController.Host,
     BrowserChromeClient.Listener,
-    BrowserViewClient.Listener {
+    BrowserViewClient.Listener,
+    FullscreenOffer.Listener {
 
     // ViewBinding — сгенерированный класс с типизированными ссылками на элементы разметки
     // (похоже на x:Name в XAML, только без FindViewById вручную).
@@ -68,11 +69,15 @@ class MainActivity : AppCompatActivity(),
     private lateinit var home: HomeScreen
     private lateinit var history: HistoryScreen
 
+    /** Телевизор/проектор, планшет или телефон — см. DeviceKind. */
+    private val deviceKind by lazy { DeviceKind.of(this) }
+
     /** Android TV / приставка / проектор. Иначе — телефон или планшет. */
-    private val isTv by lazy {
-        (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            !packageManager.hasSystemFeature("android.hardware.touchscreen")
-    }
+    private val isTv get() = deviceKind == DeviceKind.TV
+
+    // «Смотреть на весь экран?»: какое видео предлагаем, и ждём ли ответа от страницы после «Да».
+    private var fsOfferId: String? = null
+    private var fsArmToken: String? = null
 
     // Статистика текущей страницы. Atomic*, потому что запросы фильтруются на фоновых потоках.
     private val blockedOnPage = AtomicInteger()
@@ -110,6 +115,7 @@ class MainActivity : AppCompatActivity(),
         setupBackHandling()
 
         setupTouch()
+        setupFullscreenOffer()
 
         if (savedInstanceState != null) {
             ui.webView.restoreState(savedInstanceState)
@@ -149,11 +155,15 @@ class MainActivity : AppCompatActivity(),
 
     private fun setupAdblock() {
         ui.webView.addJavascriptInterface(CosmeticBridge(), CosmeticBridge.JS_NAME)
+        ui.webView.addJavascriptInterface(FullscreenOffer(this), FullscreenOffer.JS_NAME)
         // CSS для скрытия баннеров внедряем в самом начале загрузки документа, чтобы реклама не «мелькала».
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(ui.webView, PageScripts.CODEC_FIX, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(ui.webView, PageScripts.YOUTUBE_ADS, PageScripts.YOUTUBE_ORIGINS)
             WebViewCompat.addDocumentStartJavaScript(ui.webView, CosmeticBridge.INJECT_SCRIPT, setOf("*"))
+            if (deviceKind.offersFullscreen) {
+                WebViewCompat.addDocumentStartJavaScript(ui.webView, FullscreenOffer.SCRIPT, setOf("*"))
+            }
             viewClient.documentStartScriptSupported = true
         } else {
             Log.w(TAG, "WebView без DOCUMENT_START_SCRIPT: CSS будет внедряться после загрузки (обновите Android System WebView)")
@@ -218,6 +228,7 @@ class MainActivity : AppCompatActivity(),
      * иначе клавиши уходят в RemoteController.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (handleFullscreenOfferKey(event)) return true
         if (ui.urlBar.visibility != View.VISIBLE && !home.isVisible && !history.isVisible && remote.handleKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
@@ -545,6 +556,7 @@ class MainActivity : AppCompatActivity(),
             override fun handleOnBackPressed() {
                 when {
                     fullscreenView != null -> exitFullscreen()
+                    ui.fsOffer.visibility == View.VISIBLE -> hideFullscreenOffer()
                     remote.isPicking -> remote.setMode(RemoteController.Mode.CURSOR)
                     history.isVisible -> hideHistory()
                     ui.urlBar.visibility == View.VISIBLE -> {
@@ -564,6 +576,70 @@ class MainActivity : AppCompatActivity(),
         })
     }
 
+    // ---------- «Смотреть на весь экран?» (планшет и проектор) ----------
+
+    private val hideFsOffer = Runnable { hideFullscreenOffer() }
+    private val checkFsResult = Runnable {
+        if (fsArmToken != null || fullscreenView == null) {
+            fsArmToken = null
+            showHintText(getString(R.string.fs_offer_failed), 4000)
+        }
+    }
+
+    private fun setupFullscreenOffer() {
+        // На пульте кнопки не нужны: OK — да, Назад — нет. На планшете — обычные кнопки.
+        ui.fsOfferText.setText(if (isTv) R.string.fs_offer_tv else R.string.fs_offer)
+        ui.fsOfferYes.visibility = if (isTv) View.GONE else View.VISIBLE
+        ui.fsOfferNo.visibility = if (isTv) View.GONE else View.VISIBLE
+        ui.fsOfferYes.setOnClickListener { acceptFullscreenOffer() }
+        ui.fsOfferNo.setOnClickListener { hideFullscreenOffer() }
+    }
+
+    override fun onFullscreenOffer(id: String) {
+        // Каждому видео предлагаем один раз (это помнит скрипт страницы): «Нет» относится только к нему.
+        if (!deviceKind.offersFullscreen || fullscreenView != null) return
+        if (home.isVisible || history.isVisible || ui.urlBar.visibility == View.VISIBLE || remote.isPicking) return
+        fsOfferId = id
+        ui.fsOffer.visibility = View.VISIBLE
+        ui.fsOffer.removeCallbacks(hideFsOffer)
+        ui.fsOffer.postDelayed(hideFsOffer, FS_OFFER_MS)
+    }
+
+    private fun hideFullscreenOffer() {
+        ui.fsOffer.removeCallbacks(hideFsOffer)
+        ui.fsOffer.visibility = View.GONE
+        fsOfferId = null
+    }
+
+    private fun acceptFullscreenOffer() {
+        val id = fsOfferId ?: return
+        hideFullscreenOffer()
+        val token = (1..12).map { TOKEN_CHARS.random() }.joinToString("")
+        fsArmToken = token
+        ui.webView.evaluateJavascript(FullscreenOffer.armScript(id, token), null)
+        ui.root.removeCallbacks(checkFsResult)
+        ui.root.postDelayed(checkFsResult, FS_RESULT_CHECK_MS)
+    }
+
+    override fun onFullscreenArmed(token: String, fx: Float, fy: Float) {
+        if (token != fsArmToken) return
+        fsArmToken = null
+        // Настоящее касание (как от курсора пульта) — только на него браузер разрешает полный экран
+        TvWebView.tap(ui.webView, fx * ui.webView.width, fy * ui.webView.height)
+    }
+
+    /** Пока висит предложение, OK на пульте означает «да» (Назад — «нет», см. setupBackHandling). */
+    private fun handleFullscreenOfferKey(event: KeyEvent): Boolean {
+        if (ui.fsOffer.visibility != View.VISIBLE) return false
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (event.action == KeyEvent.ACTION_UP) acceptFullscreenOffer()
+                true
+            }
+            else -> false
+        }
+    }
+
     // ---------- Полноэкранное видео ----------
 
     override fun onEnterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
@@ -573,6 +649,8 @@ class MainActivity : AppCompatActivity(),
         }
         fullscreenView = view
         fullscreenCallback = callback
+        hideFullscreenOffer()
+        fsArmToken = null
         ui.urlBar.visibility = View.GONE
         ui.blockedBadge.visibility = View.GONE
         ui.fullscreenContainer.addView(view)
@@ -616,6 +694,7 @@ class MainActivity : AppCompatActivity(),
         if (ui.urlBar.visibility != View.VISIBLE) ui.urlInput.setText(url)
         blockedOnPage.set(0)
         filterNanosOnPage.set(0)
+        hideFullscreenOffer()
         pageStartedAt = SystemClock.elapsedRealtime()
         showBlockedCount(0)
     }
@@ -653,5 +732,8 @@ class MainActivity : AppCompatActivity(),
         private const val KEY_LAST_URL = "last_url"
         private const val TAG = "ClearTV"
         private const val PICK_HINT_MS = 10_000L
+        private const val FS_OFFER_MS = 10_000L
+        private const val FS_RESULT_CHECK_MS = 3_000L
+        private const val TOKEN_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"
     }
 }
