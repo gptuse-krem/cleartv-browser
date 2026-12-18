@@ -27,14 +27,22 @@ object UserData {
     private val DEFAULT_BOOKMARKS = listOf(
         Bookmark("YouTube", "https://m.youtube.com/"),
         Bookmark("Google", "https://www.google.com/"),
-        Bookmark("Rutube", "https://rutube.ru/"),
-        Bookmark("VK Видео", "https://vkvideo.ru/"),
+        // Легальные онлайн-кинотеатры с бесплатным контентом, доступные в Украине.
+        Bookmark("MEGOGO", "https://megogo.net/ua"),
+        Bookmark("Київстар ТБ", "https://tv.kyivstar.ua/ua/"),
+        Bookmark("1+1 video", "https://1plus1.video/"),
+        Bookmark("Plex", "https://watch.plex.tv/on-demand"),
+        Bookmark("Archive.org", "https://archive.org/details/feature_films"),
     )
+
+    /** Закладки по умолчанию из старых версий, которые убираем у тех, у кого список уже сохранён. */
+    private val REMOVED_DEFAULT_URLS = setOf("https://rutube.ru/", "https://vkvideo.ru/")
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
         prefs = context.applicationContext.getSharedPreferences("user_data", Context.MODE_PRIVATE)
         bookmarks = prefs.getString(KEY_BOOKMARKS, null)?.let(::parseBookmarks) ?: DEFAULT_BOOKMARKS
+        migrateDefaults()
         whitelist = prefs.getStringSet(KEY_WHITELIST, emptySet())!!.toSet()
         hideRules = prefs.getString(KEY_HIDE, null)?.let(::parseHideRules) ?: emptyMap()
         zoom = prefs.getString(KEY_ZOOM, null)?.let(::parseZoom) ?: emptyMap()
@@ -64,6 +72,21 @@ object UserData {
         list.removeAt(i); list.add(j, b)
         bookmarks = list
         saveBookmarks()
+    }
+
+    /**
+     * Разовая миграция (≈ EF-миграция по номеру версии): если пользователь уже сохранял закладки,
+     * у него остались старые плитки по умолчанию — убираем их и дописываем новые кинотеатры.
+     */
+    private fun migrateDefaults() {
+        if (prefs.getInt(KEY_DEFAULTS_VERSION, 0) >= DEFAULTS_VERSION) return
+        if (prefs.contains(KEY_BOOKMARKS)) {
+            val kept = bookmarks.filter { it.url !in REMOVED_DEFAULT_URLS }
+            val urls = kept.map { it.url }.toSet()
+            bookmarks = (kept + DEFAULT_BOOKMARKS.filter { it.url !in urls }).take(MAX_BOOKMARKS)
+            saveBookmarks()
+        }
+        prefs.edit().putInt(KEY_DEFAULTS_VERSION, DEFAULTS_VERSION).apply()
     }
 
     private fun saveBookmarks() {
@@ -159,4 +182,6 @@ object UserData {
     private const val KEY_HIDE = "hide_rules"
     private const val KEY_ZOOM = "zoom"
     private const val KEY_DESKTOP = "desktop_mode"
+    private const val KEY_DEFAULTS_VERSION = "defaults_version"
+    private const val DEFAULTS_VERSION = 2
 }
