@@ -57,4 +57,9 @@
     <string name="history_clear_message">Все посещённые страницы будут удалены из истории.</string>
     <string name="history_clear_yes">Очистить</string>
     <string name="history_cleared">История очищена</string>
+    <string name="fs_offer">Смотреть на весь экран?</string>
+    <string name="fs_offer_tv">Смотреть на весь экран? OK — да · Назад — нет</string>
+    <string name="fs_offer_yes">⛶ На весь экран</string>
+    <string name="fs_offer_no">Не сейчас</string>
+    <string name="fs_offer_failed">Не получилось — нажмите кнопку полного экрана в самом плеере</string>
 </resources>
