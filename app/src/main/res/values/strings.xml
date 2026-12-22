@@ -62,4 +62,24 @@
     <string name="fs_offer_yes">⛶ На весь экран</string>
     <string name="fs_offer_no">Не сейчас</string>
     <string name="fs_offer_failed">Не получилось — нажмите кнопку полного экрана в самом плеере</string>
+    <string name="btn_download">⬇ Скачать видео</string>
+    <string name="dl_searching">Ищу видео на странице…</string>
+    <string name="dl_nothing">Видео не найдено. Запустите воспроизведение на странице и нажмите «Скачать видео» ещё раз.</string>
+    <string name="dl_youtube">YouTube не отдаёт видео файлом, поэтому скачать его здесь нельзя. Для просмотра без интернета у YouTube есть подписка Premium.</string>
+    <string name="dl_stream">Видео</string>
+    <string name="dl_file">Файл %1$s</string>
+    <string name="dl_audio">Какую озвучку скачать?</string>
+    <string name="dl_confirm">Скачать видео?</string>
+    <string name="dl_start">Скачать</string>
+    <string name="dl_started">Скачивание началось. Видео появится в папке «Загрузки/ClearTV»</string>
+    <string name="dl_open_folder">Загрузки</string>
+    <string name="dl_folder_hint">Скачанные видео лежат в папке «Загрузки/ClearTV» (Download/ClearTV). Откройте её файловым менеджером.</string>
+    <string name="dl_channel">Скачивание видео</string>
+    <string name="dl_queue">в очереди: %1$d</string>
+    <string name="dl_saving">Сохраняю файл…</string>
+    <string name="dl_done">Видео скачано</string>
+    <string name="dl_failed">Не удалось скачать</string>
+    <string name="dl_no_space">Не хватает места на устройстве</string>
+    <string name="dl_network_error">Нет связи с сайтом, попробуйте ещё раз</string>
+    <string name="dl_timeout">Android остановил скачивание: превышен дневной лимит фоновой работы</string>
 </resources>
