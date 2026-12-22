@@ -54,9 +54,10 @@ class PlaybackService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ClearTV:playback")
             .apply { setReferenceCounted(false) }
         session = MediaSession(this, "ClearTV").apply {
+            // Имя класса обязательно: просто controller здесь — это MediaSession.getController()
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() { controller?.onPlaybackCommand(true) }
-                override fun onPause() { controller?.onPlaybackCommand(false) }
+                override fun onPlay() { PlaybackService.controller?.onPlaybackCommand(true) }
+                override fun onPause() { PlaybackService.controller?.onPlaybackCommand(false) }
             })
             isActive = true
         }
