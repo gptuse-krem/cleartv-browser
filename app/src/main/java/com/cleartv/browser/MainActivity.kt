@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -306,6 +307,7 @@ class MainActivity : AppCompatActivity(),
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (handleFullscreenOfferKey(event)) return true
+        if (handleMenuExitKey(event)) return true
         if (ui.urlBar.visibility != View.VISIBLE && !home.isVisible && !history.isVisible && remote.handleKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
@@ -522,6 +524,7 @@ class MainActivity : AppCompatActivity(),
         if (ev.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) && ev.actionMasked == MotionEvent.ACTION_DOWN) {
             remote.setTouchMode(true)
         }
+        if (handleTapOutsideMenu(ev)) return true
         // «Скрыть элемент» пальцем: касание выбирает элемент, а не нажимает его
         if (remote.isPicking && remote.touchMode && !isInside(ui.pickPanel, ev) && ui.urlBar.visibility != View.VISIBLE) {
             when (ev.actionMasked) {
@@ -537,6 +540,39 @@ class MainActivity : AppCompatActivity(),
             return true
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    private var menuTapPending = false
+    private var menuTapX = 0f
+    private var menuTapY = 0f
+
+    /**
+     * Меню открыто, и нажали мимо него, на страницу: меню закрывается, а сама страница нажатия не получает,
+     * чтобы случайно не открылась ссылка. Прокрутка и масштаб двумя пальцами работают и при открытом меню.
+     */
+    private fun handleTapOutsideMenu(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                menuTapPending = ui.urlBar.visibility == View.VISIBLE && !isInside(ui.urlBar, ev) && !isInside(ui.fsOffer, ev)
+                menuTapX = ev.rawX
+                menuTapY = ev.rawY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val slop = ViewConfiguration.get(this).scaledTouchSlop
+                if (kotlin.math.abs(ev.rawX - menuTapX) > slop || kotlin.math.abs(ev.rawY - menuTapY) > slop) menuTapPending = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> menuTapPending = false
+            MotionEvent.ACTION_UP -> if (menuTapPending) {
+                menuTapPending = false
+                // Страница уже видела начало касания: отменяем его, иначе она сочтёт это нажатием
+                val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+                if (ui.urlBar.visibility == View.VISIBLE) dismissUrlBar()
+                return true
+            }
+        }
+        return false
     }
 
     private fun isInside(view: View, ev: MotionEvent): Boolean {
@@ -625,6 +661,22 @@ class MainActivity : AppCompatActivity(),
         updateTouchUi()
     }
 
+    /** Закрыть меню, ничего в нём не выбрав: «Назад», нажатие на страницу, «вниз» на пульте. */
+    private fun dismissUrlBar() {
+        closeUrlBar()
+        if (ui.webView.url == null && !home.isVisible) showHome()
+    }
+
+    /** Пульт: пока открыто меню, курсора нет и нажать на страницу нечем, поэтому к ней уводит «вниз» с ряда кнопок. */
+    private fun handleMenuExitKey(event: KeyEvent): Boolean {
+        if (ui.urlBar.visibility != View.VISIBLE || event.keyCode != KeyEvent.KEYCODE_DPAD_DOWN) return false
+        // Только новое нажатие: удержание «вниз» в адресной строке не должно проскочить мимо кнопок
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return false
+        if (ui.urlInput.hasFocus() || ui.goButton.hasFocus()) return false
+        dismissUrlBar()
+        return true
+    }
+
     private fun submitUrl() {
         val url = UrlInput.toUrl(ui.urlInput.text.toString())
         if (url.isEmpty()) return
@@ -650,10 +702,7 @@ class MainActivity : AppCompatActivity(),
                     ui.fsOffer.visibility == View.VISIBLE -> hideFullscreenOffer()
                     remote.isPicking -> remote.setMode(RemoteController.Mode.CURSOR)
                     history.isVisible -> hideHistory()
-                    ui.urlBar.visibility == View.VISIBLE -> {
-                        closeUrlBar()
-                        if (ui.webView.url == null && !home.isVisible) showHome()
-                    }
+                    ui.urlBar.visibility == View.VISIBLE -> dismissUrlBar()
                     home.isVisible && ui.webView.url != null && ui.webView.url != "about:blank" -> hideHome()
                     !home.isVisible && ui.webView.canGoBack() -> ui.webView.goBack()
                     !home.isVisible -> showHome()
