@@ -47,7 +47,7 @@ class DownloadService : Service() {
     private var lastStartId = 0
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val http = Http { url -> runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull() }
-    private val tempDir by lazy { File(externalCacheDir ?: cacheDir, "video-download") }
+    private val tempRoot by lazy { File(externalCacheDir ?: cacheDir, "video-download") }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,7 +56,7 @@ class DownloadService : Service() {
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.dl_channel), NotificationManager.IMPORTANCE_LOW)
         )
-        tempDir.deleteRecursively() // остатки, если прошлый раз систему выключили посреди загрузки
+        tempRoot.deleteRecursively() // остатки, если прошлый раз систему выключили посреди загрузки
         // Процессор не засыпает при заблокированном экране, пока идёт загрузка
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ClearTV:download")
             .apply { acquire(MAX_TIME_MS) }
@@ -105,8 +105,11 @@ class DownloadService : Service() {
         thread(name = "video-download") {
             var error: String? = null
             var uri: Uri? = null
+            // Папка у каждой загрузки своя: после ошибки или отмены прежние запросы ещё могут доживать
+            // и не должны писать в файлы следующего видео
+            val tempDir = File(tempRoot, "job-${SystemClock.elapsedRealtimeNanos()}")
             try {
-                uri = if (job.hls) downloadHls(job) else downloadFile(job)
+                uri = if (job.hls) downloadHls(job, tempDir) else downloadFile(job)
             } catch (e: CancellationException) {
                 Log.i(TAG, "Скачивание отменено: ${job.name}")
             } catch (e: Throwable) {
@@ -137,7 +140,7 @@ class DownloadService : Service() {
         }
     }
 
-    private fun downloadHls(job: Job): Uri {
+    private fun downloadHls(job: Job, tempDir: File): Uri {
         val downloader = Downloader(http, job.headers) { job.cancelled }
         val video = loadMedia(job.url, job)
         val audio = job.audioUrl?.let { loadMedia(it, job) }
