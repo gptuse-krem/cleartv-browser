@@ -62,4 +62,7 @@
     <string name="fs_offer_yes">⛶ На весь экран</string>
     <string name="fs_offer_no">Не сейчас</string>
     <string name="fs_offer_failed">Не получилось — нажмите кнопку полного экрана в самом плеере</string>
+    <string name="playback_channel">Воспроизведение YouTube</string>
+    <string name="playback_play">Играть</string>
+    <string name="playback_pause">Пауза</string>
 </resources>

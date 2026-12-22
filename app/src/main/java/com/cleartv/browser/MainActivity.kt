@@ -1,5 +1,6 @@
 package com.cleartv.browser
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -7,6 +8,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.core.view.ViewCompat
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -19,6 +21,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.ServiceWorkerClientCompat
@@ -42,6 +45,8 @@ import com.cleartv.browser.history.History
 import com.cleartv.browser.history.HistoryScreen
 import com.cleartv.browser.home.HomeScreen
 import com.cleartv.browser.home.UrlInput
+import com.cleartv.browser.playback.PlaybackBridge
+import com.cleartv.browser.playback.PlaybackService
 import com.cleartv.browser.remote.RemoteController
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -54,7 +59,8 @@ class MainActivity : AppCompatActivity(),
     RemoteController.Host,
     BrowserChromeClient.Listener,
     BrowserViewClient.Listener,
-    FullscreenOffer.Listener {
+    FullscreenOffer.Listener,
+    PlaybackService.Controller {
 
     // ViewBinding — сгенерированный класс с типизированными ссылками на элементы разметки
     // (похоже на x:Name в XAML, только без FindViewById вручную).
@@ -116,6 +122,7 @@ class MainActivity : AppCompatActivity(),
 
         setupTouch()
         setupFullscreenOffer()
+        setupBackgroundPlayback()
 
         if (savedInstanceState != null) {
             ui.webView.restoreState(savedInstanceState)
@@ -138,17 +145,73 @@ class MainActivity : AppCompatActivity(),
     override fun onResume() {
         super.onResume()
         ui.webView.onResume()
+        setKeepPlaying(false)
     }
 
     override fun onPause() {
         ui.webView.url?.let { prefs.edit().putString(KEY_LAST_URL, it).apply() }
-        ui.webView.onPause()
+        if (PlaybackService.active && isPhoneLocked()) {
+            setKeepPlaying(true) // YouTube играет дальше при заблокированном экране
+        } else {
+            PlaybackService.stop()
+            ui.webView.onPause()
+        }
         super.onPause()
     }
 
     override fun onDestroy() {
+        PlaybackService.stop()
+        PlaybackService.controller = null
         ui.webView.destroy()
         super.onDestroy()
+    }
+
+    // ---------- YouTube при заблокированном телефоне ----------
+
+    /** Экран заблокирован, а страница продолжает играть и считает себя видимой. */
+    private var keepPlaying = false
+
+    private fun setupBackgroundPlayback() {
+        if (isTv || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        PlaybackService.controller = this
+        ui.webView.addJavascriptInterface(PlaybackBridge(::onPlaybackState), PlaybackBridge.JS_NAME)
+        WebViewCompat.addDocumentStartJavaScript(ui.webView, PlaybackBridge.SCRIPT, PageScripts.YOUTUBE_ORIGINS)
+    }
+
+    private fun onPlaybackState(playing: Boolean) {
+        if (isDestroyed || !PlaybackBridge.isYouTube(currentHost())) return
+        // Начинаем, только пока приложение на экране; дальше обновляем и при заблокированном телефоне
+        val canStart = playing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (PlaybackService.active || canStart) PlaybackService.update(this, playing, playbackTitle())
+    }
+
+    private fun playbackTitle() = ui.webView.title.orEmpty().removeSuffix(" - YouTube").ifBlank { "YouTube" }
+
+    /** Кнопка «Домой» и переход в другое приложение сюда не относятся: там видео, как и раньше, ставится на паузу. */
+    private fun isPhoneLocked() =
+        !getSystemService(PowerManager::class.java).isInteractive ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun setKeepPlaying(keep: Boolean) {
+        keepPlaying = keep
+        ui.webView.keepVisible = keep
+        ui.fullscreenContainer.keepVisible = keep
+        // Скрипт заодно заново сообщит, играет ли видео
+        ui.webView.evaluateJavascript(PlaybackBridge.setLocked(keep), null)
+    }
+
+    override fun onPlaybackCommand(play: Boolean) {
+        ui.webView.evaluateJavascript(PlaybackBridge.command(play), null)
+    }
+
+    override fun onPlaybackIdle() = endPlayback()
+
+    private fun endPlayback() {
+        PlaybackService.stop()
+        if (keepPlaying) {
+            setKeepPlaying(false)
+            ui.webView.onPause()
+        }
     }
 
     // ---------- Блокировщик ----------
@@ -676,6 +739,8 @@ class MainActivity : AppCompatActivity(),
         if (!isTv) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         updateTouchUi()
         showBlockedCount(blockedOnPage.get())
+        // При выходе WebView заново спрашивает, видно ли окно; при заблокированном экране отвечаем «да»
+        if (keepPlaying) ui.webView.post { if (keepPlaying) ui.webView.dispatchWindowVisibilityChanged(View.VISIBLE) }
     }
 
     private fun exitFullscreen() {
@@ -695,6 +760,10 @@ class MainActivity : AppCompatActivity(),
         blockedOnPage.set(0)
         filterNanosOnPage.set(0)
         hideFullscreenOffer()
+        if (PlaybackService.active) {
+            if (PlaybackBridge.isYouTube(Domains.hostOf(url.lowercase()))) PlaybackService.update(this, false, playbackTitle())
+            else endPlayback()
+        }
         pageStartedAt = SystemClock.elapsedRealtime()
         showBlockedCount(0)
     }
@@ -705,6 +774,7 @@ class MainActivity : AppCompatActivity(),
 
     override fun onTitle(url: String, title: String) {
         History.updateTitle(url, title)
+        PlaybackService.updateTitle(playbackTitle())
     }
 
     override fun onPageFinished(url: String) {

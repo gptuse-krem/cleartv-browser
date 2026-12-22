@@ -24,6 +24,13 @@ class TvWebView @JvmOverloads constructor(
 
     private var defaultUserAgent = ""
 
+    /** true — страница не узнаёт, что окно скрыто: экран заблокирован, но YouTube должен играть дальше. */
+    var keepVisible = false
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(if (keepVisible) View.VISIBLE else visibility)
+    }
+
     init {
         configure()
         defaultUserAgent = settings.userAgentString
