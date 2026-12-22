@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.core.view.ViewCompat
@@ -19,6 +20,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -41,6 +43,9 @@ import com.cleartv.browser.filter.FilterService
 import com.cleartv.adblock.Domains
 import com.cleartv.browser.data.UserData
 import com.cleartv.browser.device.DeviceKind
+import com.cleartv.browser.download.DownloadUi
+import com.cleartv.browser.download.VideoBridge
+import com.cleartv.browser.download.VideoFinder
 import com.cleartv.browser.history.History
 import com.cleartv.browser.history.HistoryScreen
 import com.cleartv.browser.home.HomeScreen
@@ -75,6 +80,11 @@ class MainActivity : AppCompatActivity(),
     private lateinit var home: HomeScreen
     private lateinit var history: HistoryScreen
 
+    private val videos = VideoFinder()
+    private lateinit var downloads: DownloadUi
+    @Volatile private var userAgent = ""
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     /** Телевизор/проектор, планшет или телефон — см. DeviceKind. */
     private val deviceKind by lazy { DeviceKind.of(this) }
 
@@ -106,11 +116,13 @@ class MainActivity : AppCompatActivity(),
 
         remote = RemoteController(ui.cursor, this)
 
-        viewClient = BrowserViewClient(this)
+        viewClient = BrowserViewClient(this, videos)
         ui.webView.webViewClient = viewClient
         ui.webView.webChromeClient = BrowserChromeClient(this)
         setupAdblock()
         ui.webView.setDesktopMode(UserData.desktopMode)
+        userAgent = ui.webView.settings.userAgentString
+        setupDownloads()
 
         home = HomeScreen(ui.home, ui.homeSearch, ui.homeGrid) { url -> loadUrl(url) }
         history = HistoryScreen(ui.history, ui.historyList, ui.historyEmpty, ui.historyClear) { url -> loadUrl(url) }
@@ -219,11 +231,13 @@ class MainActivity : AppCompatActivity(),
     private fun setupAdblock() {
         ui.webView.addJavascriptInterface(CosmeticBridge(), CosmeticBridge.JS_NAME)
         ui.webView.addJavascriptInterface(FullscreenOffer(this), FullscreenOffer.JS_NAME)
+        ui.webView.addJavascriptInterface(VideoBridge(videos) { userAgent }, VideoBridge.JS_NAME)
         // CSS для скрытия баннеров внедряем в самом начале загрузки документа, чтобы реклама не «мелькала».
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(ui.webView, PageScripts.CODEC_FIX, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(ui.webView, PageScripts.YOUTUBE_ADS, PageScripts.YOUTUBE_ORIGINS)
             WebViewCompat.addDocumentStartJavaScript(ui.webView, CosmeticBridge.INJECT_SCRIPT, setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(ui.webView, VideoBridge.SCRIPT, setOf("*"))
             if (deviceKind.offersFullscreen) {
                 WebViewCompat.addDocumentStartJavaScript(ui.webView, FullscreenOffer.SCRIPT, setOf("*"))
             }
@@ -412,6 +426,7 @@ class MainActivity : AppCompatActivity(),
         ui.btnZoomIn.setOnClickListener { changeZoom(10) }
         ui.btnDesktop.setOnClickListener {
             ui.webView.setDesktopMode(UserData.toggleDesktopMode())
+            userAgent = ui.webView.settings.userAgentString
             refreshToolbar()
             ui.webView.reload()
         }
@@ -444,9 +459,22 @@ class MainActivity : AppCompatActivity(),
         val hidden = UserData.hideRuleCount(host)
         ui.btnResetHide.text = getString(R.string.btn_reset_hide, hidden)
         ui.btnResetHide.visibility = if (hidden > 0) View.VISIBLE else View.GONE
-        listOf(ui.btnBookmark, ui.btnHide, ui.btnWhitelist, ui.btnZoomOut, ui.btnZoomIn).forEach {
+        listOf(ui.btnBookmark, ui.btnDownload, ui.btnHide, ui.btnWhitelist, ui.btnZoomOut, ui.btnZoomIn).forEach {
             it.visibility = if (pageOpen) View.VISIBLE else View.GONE
         }
+    }
+
+    // ---------- Скачивание видео ----------
+
+    private fun setupDownloads() {
+        downloads = DownloadUi(this, ui.webView, videos) {
+            // Без разрешения загрузка тоже идёт, просто не видно её прогресса
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        downloads.attach()
+        ui.btnDownload.setOnClickListener { closeUrlBar(); downloads.show() }
     }
 
     // ---------- Телефон: сенсорный режим ----------

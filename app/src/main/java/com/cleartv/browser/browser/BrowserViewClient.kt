@@ -12,13 +12,15 @@ import android.webkit.WebViewClient
 import com.cleartv.adblock.Domains
 import com.cleartv.adblock.RequestType
 import com.cleartv.browser.data.UserData
+import com.cleartv.browser.download.VideoBridge
+import com.cleartv.browser.download.VideoFinder
 import com.cleartv.browser.filter.CosmeticBridge
 import com.cleartv.browser.filter.FilterService
 
 /**
  * WebViewClient — решает, что делать с навигацией и с каждым запросом страницы.
  */
-class BrowserViewClient(private val listener: Listener) : WebViewClient() {
+class BrowserViewClient(private val listener: Listener, private val videos: VideoFinder) : WebViewClient() {
 
     interface Listener {
         fun onPageStarted(url: String)
@@ -46,14 +48,26 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
         val url = request.url.toString()
         if (request.isForMainFrame) {
             pageUrl = url
+            videos.onPage(url)
+            videos.onRequest(url, request.requestHeaders) // открыли сам файл видео
             return null // то, что пользователь открыл сам, не блокируем
         }
-        if (UserData.isWhitelisted(Domains.hostOf(pageUrl.lowercase()))) return null
+        if (UserData.isWhitelisted(Domains.hostOf(pageUrl.lowercase()))) {
+            videos.onRequest(url, request.requestHeaders)
+            return null
+        }
         val t0 = SystemClock.elapsedRealtimeNanos()
-        val engine = FilterService.await() ?: return null
+        val engine = FilterService.await()
+        if (engine == null) {
+            videos.onRequest(url, request.requestHeaders)
+            return null
+        }
         val result = engine.match(url, pageUrl, FilterService.inferType(request))
         listener.onFilterTime(SystemClock.elapsedRealtimeNanos() - t0)
-        if (!result.blocked) return null
+        if (!result.blocked) {
+            videos.onRequest(url, request.requestHeaders) // рекламные ролики сюда не попадают
+            return null
+        }
         listener.onRequestBlocked(url, result.rule?.text.orEmpty())
         return FilterService.emptyResponse()
     }
@@ -109,6 +123,7 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         pageUrl = url
+        videos.onPage(url)
         listener.onPageStarted(url)
     }
 
@@ -116,6 +131,7 @@ class BrowserViewClient(private val listener: Listener) : WebViewClient() {
         if (!documentStartScriptSupported) {
             view.evaluateJavascript(PageScripts.CODEC_FIX, null)
             view.evaluateJavascript(PageScripts.YOUTUBE_ADS, null)
+            view.evaluateJavascript(VideoBridge.SCRIPT, null)
             view.evaluateJavascript(CosmeticBridge.INJECT_SCRIPT, null)
         }
     }

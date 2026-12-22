@@ -253,6 +253,9 @@
                 <Button android:id="@+id/btnBookmark" style="@style/TvButton"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="@string/btn_bookmark" />
+                <Button android:id="@+id/btnDownload" style="@style/TvButton"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/btn_download" />
                 <Button android:id="@+id/btnHide" style="@style/TvButton"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="@string/btn_hide" />
