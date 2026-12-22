@@ -3,16 +3,16 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Приложение для TV: тачскрин не нужен, Leanback желателен, но не обязателен
+         (тогда APK ставится и на обычный Android для отладки). -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
     <!-- Скачивание видео в фоне, в том числе при заблокированном экране -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-
-    <!-- Приложение для TV: тачскрин не нужен, Leanback желателен, но не обязателен
-         (тогда APK ставится и на обычный Android для отладки). -->
-    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -23,6 +23,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ClearTV"
         android:usesCleartextTraffic="true">
+
+        <service
+            android:name=".download.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <activity
             android:name=".MainActivity"
@@ -46,10 +51,5 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
-
-        <service
-            android:name=".download.DownloadService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

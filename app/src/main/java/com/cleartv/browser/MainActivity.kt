@@ -1,6 +1,5 @@
 package com.cleartv.browser
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -8,7 +7,6 @@ import android.content.pm.PackageManager
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.core.view.ViewCompat
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -163,19 +161,6 @@ class MainActivity : AppCompatActivity(),
     override fun onDestroy() {
         ui.webView.destroy()
         super.onDestroy()
-    }
-
-    // ---------- Скачивание видео ----------
-
-    private fun setupDownloads() {
-        downloads = DownloadUi(this, ui.webView, videos) {
-            // Без разрешения загрузка тоже идёт, просто не видно её прогресса
-            if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        downloads.attach()
-        ui.btnDownload.setOnClickListener { closeUrlBar(); downloads.show() }
     }
 
     // ---------- Блокировщик ----------
@@ -414,6 +399,19 @@ class MainActivity : AppCompatActivity(),
         listOf(ui.btnBookmark, ui.btnDownload, ui.btnHide, ui.btnWhitelist, ui.btnZoomOut, ui.btnZoomIn).forEach {
             it.visibility = if (pageOpen) View.VISIBLE else View.GONE
         }
+    }
+
+    // ---------- Скачивание видео ----------
+
+    private fun setupDownloads() {
+        downloads = DownloadUi(this, ui.webView, videos) {
+            // Без разрешения загрузка тоже идёт, просто не видно её прогресса
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        downloads.attach()
+        ui.btnDownload.setOnClickListener { closeUrlBar(); downloads.show() }
     }
 
     // ---------- Телефон: сенсорный режим ----------
