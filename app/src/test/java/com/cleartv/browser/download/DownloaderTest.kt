@@ -1,7 +1,5 @@
 package com.cleartv.browser.download
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -12,51 +10,60 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 import kotlin.random.Random
 
 /** Скачивание с настоящего локального HTTP-сервера, в том числе с обрывами связи. */
 class DownloaderTest {
     @get:Rule val temp = TemporaryFolder()
 
-    private lateinit var server: HttpServer
-    private val base get() = "http://127.0.0.1:${server.address.port}"
+    private lateinit var server: ServerSocket
+    private val base get() = "http://127.0.0.1:${server.localPort}"
     private val files = ConcurrentHashMap<String, Pair<String, ByteArray>>()
     private val failOnce = ConcurrentHashMap.newKeySet<String>()
     private val hits = ConcurrentHashMap<String, Int>()
     private val seenCookies = ConcurrentHashMap<String, String>()
 
     @Before fun start() {
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.executor = Executors.newCachedThreadPool()
-        server.createContext("/") { serve(it) }
-        server.start()
+        server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            while (true) {
+                val socket = try { server.accept() } catch (e: java.io.IOException) { break } // сервер закрыт
+                thread(isDaemon = true) { socket.use { runCatching { serve(it) } } }
+            }
+        }
     }
 
-    @After fun stop() = server.stop(0)
+    @After fun stop() = server.close()
 
-    private fun serve(x: HttpExchange) {
-        val path = x.requestURI.path
+    /** Один запрос на соединение. В тестах Android нет com.sun.net.httpserver, поэтому сервер свой. */
+    private fun serve(socket: Socket) {
+        val input = socket.getInputStream().bufferedReader()
+        val path = input.readLine().split(' ')[1]
+        val headers = generateSequence { input.readLine()?.takeIf { it.isNotEmpty() } }
+            .associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        val out = socket.getOutputStream()
+        fun head(status: String, vararg lines: String) =
+            out.write((listOf("HTTP/1.1 $status", "Connection: close") + lines).joinToString("\r\n", postfix = "\r\n\r\n").toByteArray())
+
         hits.merge(path, 1, Int::plus)
-        x.requestHeaders.getFirst("Cookie")?.let { seenCookies[path] = it }
-        if (path == "/redirect") {
-            x.responseHeaders.add("Location", "/film.mp4")
-            x.sendResponseHeaders(302, -1); x.close(); return
-        }
-        val (type, data) = files[path] ?: run { x.sendResponseHeaders(404, -1); x.close(); return }
-        x.responseHeaders.add("Content-Type", type)
-        val range = x.requestHeaders.getFirst("Range")?.removePrefix("bytes=")
+        headers["cookie"]?.let { seenCookies[path] = it }
+        if (path == "/redirect") return head("302 Found", "Location: /film.mp4", "Content-Length: 0")
+        val (type, data) = files[path] ?: return head("404 Not Found", "Content-Length: 0")
+        val range = headers["range"]?.removePrefix("bytes=")
         val from = range?.substringBefore('-')?.toInt() ?: 0
         val to = range?.substringAfter('-')?.toIntOrNull()?.coerceAtMost(data.size - 1) ?: (data.size - 1)
-        if (range != null) x.responseHeaders.add("Content-Range", "bytes $from-$to/${data.size}")
-        x.sendResponseHeaders(if (range != null) 206 else 200, (to - from + 1).toLong())
-        val broken = failOnce.remove(path)
-        val end = if (broken) from + (to - from) / 2 else to + 1
-        runCatching { x.responseBody.write(data, from, end - from); x.responseBody.flush() }
-        x.close() // при broken соединение рвётся на середине
+        val size = to - from + 1
+        if (range != null) head("206 Partial Content", "Content-Type: $type", "Content-Length: $size", "Content-Range: bytes $from-$to/${data.size}")
+        else head("200 OK", "Content-Type: $type", "Content-Length: $size")
+        // failOnce: соединение рвётся на середине
+        out.write(data, from, if (failOnce.remove(path)) size / 2 else size)
+        out.flush()
     }
 
     private fun http() = Http { "for=" + java.net.URL(it).path }
